@@ -68,7 +68,7 @@ namespace AntiDump {
     bool CheckWindowTitles() {
         // Specific checks for Dumper windows
         const std::vector<std::wstring> titles = {
-            L"Scylla", L"MegaDumper", L"Dump"
+            L"Scylla", L"MegaDumper"
         };
         
         bool detected = false;
