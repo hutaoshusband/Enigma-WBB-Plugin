@@ -12,9 +12,33 @@ namespace AntiDebug {
     // Checks for specific debugger processes
     bool CheckProcesses();
 
+    // Checks the parent process for known debuggers
+    bool CheckParentProcess();
+
     // Checks for specific debugger window titles
     bool CheckWindows();
 
+    // Checks for timing anomalies using RDTSC
+    bool CheckRDTSC();
+
+    // Checks for Hypervisor presence using CPUID
+    bool CheckCPUID();
+
+    // Checks for Debugger interference using Vectored Exception Handling
+    bool CheckVEH();
+
+    // Checks if a remote debugger is present
+    bool CheckRemoteDebuggerPresentAPI();
+
+    // Checks process information using NtQueryInformationProcess
+    bool CheckNtQueryInformationProcess();
+
+    // Checks for debugger using OutputDebugString error handling
+    bool CheckOutputDebugString();
+
+    // Starts the runtime monitoring thread
+    void StartMonitorThread();
+
     // Executes the detection action (VBS script + exit)
-    void PerformDetectionAction();
+    void PerformDetectionAction(bool isEarly = false);
 }

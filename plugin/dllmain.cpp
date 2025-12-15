@@ -2,6 +2,30 @@
 #include "pch.h"
 #include "AntiDebug.h"
 
+// ------------------------------------------------------------------------------------------------
+// TLS Callback for Early Anti-Debug Checks
+// ------------------------------------------------------------------------------------------------
+
+VOID NTAPI TlsCallback(PVOID DllHandle, DWORD Reason, PVOID Reserved)
+{
+    if (Reason == DLL_PROCESS_ATTACH)
+    {
+        // These checks are performed before the main application entry point.
+        if (AntiDebug::IsDebuggerPresentCheck() || AntiDebug::CheckParentProcess())
+        {
+            AntiDebug::PerformDetectionAction(true);
+        }
+    }
+}
+
+// Linker directives to register the TLS callback.
+#pragma comment (linker, "/INCLUDE:_tls_used")
+#pragma comment (linker, "/INCLUDE:p_tls_callback")
+#pragma data_seg(push, old_seg)
+#pragma data_seg(".CRT$XLC") // Use XLC to run after C runtime initialization
+EXTERN_C PIMAGE_TLS_CALLBACK p_tls_callback = TlsCallback;
+#pragma data_seg(pop, old_seg)
+
 //-----------------------------------------------------------------------------------------------------------------------------------------
 
 // This define/pragma is used to export the function from the DLL, otherwise GetProcAddress() cannot find it. 
@@ -54,8 +78,19 @@ extern "C" void __stdcall Enigma_Plugin_OnInit()
 {
     EXPORT;
 
-    if (AntiDebug::IsDebuggerPresentCheck() || AntiDebug::CheckHardwareBreakpoints() || AntiDebug::CheckProcesses() || AntiDebug::CheckWindows()) {
-        AntiDebug::PerformDetectionAction();
+    __try {
+        // More intensive checks during initialization.
+        // IsDebuggerPresentCheck and CheckParentProcess are now in the TLS callback.
+        if (AntiDebug::CheckHardwareBreakpoints() || 
+            AntiDebug::CheckVEH() || 
+            AntiDebug::CheckRDTSC()) {
+        
+            AntiDebug::PerformDetectionAction(false);
+        }
+    }
+    __except (EXCEPTION_EXECUTE_HANDLER) {
+        // A critical, unhandled exception occurred. Terminate safely.
+        AntiDebug::PerformDetectionAction(true);
     }
 }
 
@@ -74,6 +109,20 @@ extern "C" void __stdcall Enigma_Plugin_OnInitEx(BYTE* AData, int ADataSize)
 extern "C" void __stdcall Enigma_Plugin_OnFinal()
 {
     EXPORT;
+
+    __try {
+        // Final checks before passing control to the main application
+        if (AntiDebug::CheckCPUID() || AntiDebug::CheckProcesses() || AntiDebug::CheckWindows()) {
+            AntiDebug::PerformDetectionAction(false);
+        }
+
+        // Start background monitoring
+        AntiDebug::StartMonitorThread();
+    }
+    __except (EXCEPTION_EXECUTE_HANDLER) {
+        // A critical, unhandled exception occurred. Terminate safely.
+        AntiDebug::PerformDetectionAction(true);
+    }
 }
 
 // AData - pointer to the buffer that contains a data passed by GUI plugin
