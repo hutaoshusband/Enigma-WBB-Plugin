@@ -9,10 +9,14 @@
 #include <vector>
 #include <intrin.h>
 #include "AntiDebug.h"
+#include "AntiVM.h"
+#include "AntiDump.h"
+#include "AntiHooks.h"
 #include "IntegrityCheck.h"
 #include <atomic>
 #include <string>
 #include "logging.h"
+#include "Config.h"
 
 // Define NTSTATUS and related types if not already defined
 #ifndef NTSTATUS
@@ -112,17 +116,27 @@ namespace AntiDebug {
     // -------------------------------------------------------------------------
 
     bool IsDebuggerPresentCheck() {
+        LOG_FUNCTION_START("IsDebuggerPresentCheck");
         IntegrityCheck::IncrementCheckCount();
-        return ::IsDebuggerPresent();
+        bool detected = ::IsDebuggerPresent();
+        if (detected) {
+            LOG_INFO("IsDebuggerPresent() returned true");
+        }
+        return detected;
     }
 
     bool CheckHardwareBreakpoints() {
+        LOG_FUNCTION_START("CheckHardwareBreakpoints");
         IntegrityCheck::IncrementCheckCount();
         CONTEXT ctx = {};
         ctx.ContextFlags = CONTEXT_DEBUG_REGISTERS;
 
         if (::GetThreadContext(::GetCurrentThread(), &ctx)) {
             if (ctx.Dr0 != 0 || ctx.Dr1 != 0 || ctx.Dr2 != 0 || ctx.Dr3 != 0) {
+                LOG_INFO("Hardware breakpoints detected: DR0=" + std::to_string(ctx.Dr0) + 
+                         " DR1=" + std::to_string(ctx.Dr1) + 
+                         " DR2=" + std::to_string(ctx.Dr2) + 
+                         " DR3=" + std::to_string(ctx.Dr3));
                 return true;
             }
         }
@@ -130,6 +144,7 @@ namespace AntiDebug {
     }
 
     bool CheckProcesses() {
+        LOG_FUNCTION_START("CheckProcesses");
         IntegrityCheck::IncrementCheckCount();
         HANDLE hSnapshot = ::CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
         if (hSnapshot == INVALID_HANDLE_VALUE) return false;
@@ -148,6 +163,8 @@ namespace AntiDebug {
 
             for (const auto& blockedName : processNames) {
                 if (currentProcessName == blockedName) {
+                    std::string detectedName(currentProcessName.begin(), currentProcessName.end());
+                    LOG_INFO("Blocked process detected: " + detectedName);
                     ::CloseHandle(hSnapshot);
                     return true;
                 }
@@ -159,6 +176,7 @@ namespace AntiDebug {
     }
 
     bool CheckParentProcess() {
+        LOG_FUNCTION_START("CheckParentProcess");
         IntegrityCheck::IncrementCheckCount();
         DWORD currentProcessId = ::GetCurrentProcessId();
         DWORD parentProcessId = 0;
@@ -193,6 +211,8 @@ namespace AntiDebug {
 
                     for (const auto& blockedName : processNames) {
                         if (parentProcessName == blockedName) {
+                            std::string detectedName(parentProcessName.begin(), parentProcessName.end());
+                            LOG_INFO("Blocked parent process detected: " + detectedName);
                             ::CloseHandle(hSnapshot);
                             return true;
                         }
@@ -224,6 +244,10 @@ namespace AntiDebug {
             std::transform(lowerBlocked.begin(), lowerBlocked.end(), lowerBlocked.begin(), ::towlower);
 
             if (lowerTitle.find(lowerBlocked) != std::wstring::npos) {
+                // Convert wstring to string for logging
+                std::string foundTitle(windowTitle.begin(), windowTitle.end());
+                LOG_INFO("Suspicious window detected: " + foundTitle);
+
                 bool* detected = reinterpret_cast<bool*>(lParam);
                 *detected = true;
                 return FALSE;
@@ -244,6 +268,7 @@ namespace AntiDebug {
     // -------------------------------------------------------------------------
 
     bool CheckRDTSC() {
+        LOG_FUNCTION_START("CheckRDTSC");
         IntegrityCheck::IncrementCheckCount();
         uint64_t start, end;
         int cpuInfo[4];
@@ -256,8 +281,12 @@ namespace AntiDebug {
         __cpuid(cpuInfo, 0);
         end = __rdtsc();
         
+        uint64_t diff = end - start;
+        LOG_DEBUG("RDTSC diff: " + std::to_string(diff));
+
         // Threshold - this value may need tuning
-        if ((end - start) > 5000) { 
+        if (diff > 5000) { 
+            LOG_INFO("RDTSC detected timing anomaly. Diff: " + std::to_string(diff) + " > 5000");
             return true;
         }
 
@@ -265,12 +294,14 @@ namespace AntiDebug {
     }
 
     bool CheckCPUID() {
+        LOG_FUNCTION_START("CheckCPUID");
         IntegrityCheck::IncrementCheckCount();
         int cpuInfo[4];
         
         // Check for Hypervisor Present Bit (ECX bit 31) when EAX=1
         __cpuid(cpuInfo, 1);
         if (cpuInfo[2] & (1 << 31)) {
+            LOG_INFO("CPUID Hypervisor bit set");
             return true;
         }
 
@@ -283,12 +314,18 @@ namespace AntiDebug {
         memcpy(vendor + 8, &cpuInfo[3], 4); // EDX
         vendor[12] = '\0';
 
+        std::string vendorStr(vendor);
+        LOG_DEBUG("CPUID Vendor: " + vendorStr);
+
         std::vector<std::string> blacklist = {
             "Microsoft Hv", "VMwareVMware", "VBoxVBoxVBox", "KVMKVMKVM", "XenVMMXenVMM", "prl hyperv  "
         };
         
         for (const auto& bl : blacklist) {
-             if (std::string(vendor) == bl) return true;
+             if (vendorStr == bl) {
+                 LOG_INFO("Blocked CPUID Vendor detected: " + vendorStr);
+                 return true;
+             }
         }
 
         return false;
@@ -307,9 +344,13 @@ namespace AntiDebug {
     }
 
     bool CheckVEH() {
+        LOG_FUNCTION_START("CheckVEH");
         IntegrityCheck::IncrementCheckCount();
         PVOID handler = ::AddVectoredExceptionHandler(1, VectoredHandler);
-        if (!handler) return false;
+        if (!handler) {
+            LOG_ERROR("Failed to add vectored exception handler");
+            return false;
+        }
 
         g_vehCaught = false;
         
@@ -319,6 +360,9 @@ namespace AntiDebug {
 
         // If g_vehCaught is true, our handler ran -> No debugger intercepted it (or at least passed it on)
         // If g_vehCaught is false, debugger intercepted and swallowed it -> Detected
+        if (!g_vehCaught) {
+            LOG_INFO("VEH detection triggered - Exception handler did not execute");
+        }
         return !g_vehCaught; 
     }
 
@@ -423,80 +467,127 @@ namespace AntiDebug {
     // Monitoring Thread
     // -------------------------------------------------------------------------
 
+
+
+
     DWORD WINAPI MonitorThreadProc(LPVOID lpParam) {
         LOG_FUNCTION_START("MonitorThreadProc");
         LOG_INFO("Starting anti-debug monitoring thread");
 
         while (true) {
             LOG_DEBUG("Monitoring thread sleeping for 2 seconds");
-            // Sleep for 2 seconds.
             ::Sleep(2000);
 
             LOG_DEBUG("Resetting integrity check counter");
             IntegrityCheck::ResetCheckCount();
 
-            bool detected = false;
-
             LOG_DEBUG("Running all anti-debug checks...");
-            // Run all checks without short-circuiting to ensure all increment the counter.
-            if (IsDebuggerPresentCheck()) {
-                LOG_DEBUG("IsDebuggerPresentCheck detected debugger");
-                detected = true;
-            }
-            if (CheckHardwareBreakpoints()) {
-                LOG_DEBUG("CheckHardwareBreakpoints detected debugger");
-                detected = true;
-            }
-            if (CheckProcesses()) {
-                LOG_DEBUG("CheckProcesses detected suspicious process");
-                detected = true;
-            }
-            if (CheckParentProcess()) {
-                LOG_DEBUG("CheckParentProcess detected suspicious parent");
-                detected = true;
-            }
-            if (CheckWindows()) {
-                LOG_DEBUG("CheckWindows detected suspicious window");
-                detected = true;
-            }
-            if (CheckRDTSC()) {
-                LOG_DEBUG("CheckRDTSC detected timing anomaly");
-                detected = true;
-            }
-            if (CheckCPUID()) {
-                LOG_DEBUG("CheckCPUID detected hypervisor");
-                detected = true;
-            }
-            if (CheckVEH()) {
-                LOG_DEBUG("CheckVEH detected debugger interference");
-                detected = true;
-            }
-            if (CheckRemoteDebuggerPresentAPI()) {
-                LOG_DEBUG("CheckRemoteDebuggerPresentAPI detected remote debugger");
-                detected = true;
-            }
-            if (CheckNtQueryInformationProcess()) {
-                LOG_DEBUG("CheckNtQueryInformationProcess detected debug port/object");
-                detected = true;
-            }
-            if (CheckOutputDebugString()) {
-                LOG_DEBUG("CheckOutputDebugString indicated debugger presence");
-                detected = true;
+            
+            int executedChecks = 0;
+
+            if (Config::EnableAntiDebug) {
+                if (IsDebuggerPresentCheck()) {
+                    LOG_DEBUG("IsDebuggerPresentCheck detected debugger");
+                    PerformDetectionAction(false, L"A debugger was detected attached to the process (IsDebuggerPresent).");
+                }
+                executedChecks++;
+
+                if (CheckHardwareBreakpoints()) {
+                    LOG_DEBUG("CheckHardwareBreakpoints detected debugger");
+                    PerformDetectionAction(false, L"Hardware breakpoints were detected. Please disable any debuggers.");
+                }
+                executedChecks++;
+
+                if (CheckProcesses()) {
+                    LOG_DEBUG("CheckProcesses detected suspicious process");
+                    PerformDetectionAction(false, L"A prohibited monitoring tool or debugger process is running.");
+                }
+                executedChecks++;
+
+                if (CheckParentProcess()) {
+                    LOG_DEBUG("CheckParentProcess detected suspicious parent");
+                    PerformDetectionAction(false, L"The application was launched by a suspicious parent process.");
+                }
+                executedChecks++;
+
+                if (CheckWindows()) {
+                    LOG_DEBUG("CheckWindows detected suspicious window");
+                    PerformDetectionAction(false, L"A prohibited analysis, dumping, or debugging tool window is open.");
+                }
+                executedChecks++;
+
+                if (CheckRDTSC()) {
+                    LOG_DEBUG("CheckRDTSC detected timing anomaly");
+                    // PerformDetectionAction(false, L"Timing anomalies detected...");
+                    LOG_INFO("RDTSC check failed but action is disabled to prevent false positives.");
+                }
+                executedChecks++;
+
+                if (CheckCPUID()) {
+                    LOG_DEBUG("CheckCPUID detected hypervisor");
+                    PerformDetectionAction(false, L"Virtual Machine environment detected (CPUID). Execution is not permitted.");
+                }
+                executedChecks++;
+
+                if (CheckVEH()) {
+                    LOG_DEBUG("CheckVEH detected debugger interference");
+                    PerformDetectionAction(false, L"Debugger interference detected (VEH).");
+                }
+                executedChecks++;
+
+                if (CheckRemoteDebuggerPresentAPI()) {
+                    LOG_DEBUG("CheckRemoteDebuggerPresentAPI detected remote debugger");
+                    PerformDetectionAction(false, L"A remote debugger was detected attached to the process.");
+                }
+                executedChecks++;
+
+                if (CheckNtQueryInformationProcess()) {
+                    LOG_DEBUG("CheckNtQueryInformationProcess detected debug port/object");
+                    PerformDetectionAction(false, L"Process debug flags indicate a debugger is present.");
+                }
+                executedChecks++;
+
+                if (CheckOutputDebugString()) {
+                    LOG_DEBUG("CheckOutputDebugString indicated debugger presence");
+                    PerformDetectionAction(false, L"Debugger detected via OutputDebugString behavior.");
+                }
+                executedChecks++;
             }
 
-            if (detected) {
-                LOG_INFO("At least one anti-debug check triggered, performing detection action");
-                PerformDetectionAction(false);
-            } else {
-                LOG_DEBUG("No direct debugger detected, verifying integrity check count");
-                // Verify that 11 checks were actually executed.
-                if (!IntegrityCheck::VerifyCheckCount(11)) {
-                     // Tamper detected!
-                     LOG_ERROR("Integrity check count mismatch - tampering detected!");
-                     PerformDetectionAction(false);
-                } else {
-                    LOG_DEBUG("All 11 checks accounted for, continuing monitoring...");
+            // New Checks (VM, Dump, Hooks) - One time
+            static bool s_heavyChecksPerformed = false;
+            if (!s_heavyChecksPerformed) {
+                if (Config::EnableAntiVM) {
+                    if (AntiVM::Check()) {
+                        LOG_DEBUG("AntiVM::Check detected virtual machine");
+                        PerformDetectionAction(false, L"Virtual Machine environment detected. Execution is not permitted.");
+                    }
                 }
+                
+                if (Config::EnableAntiDump) {
+                    if (AntiDump::Check()) {
+                        LOG_DEBUG("AntiDump::Check detected dumping tool");
+                        PerformDetectionAction(false, L"Memory dumping tool detected. Execution is not permitted.");
+                    }
+                }
+                
+                if (Config::EnableAntiHooks) {
+                    if (AntiHooks::Check()) {
+                        LOG_DEBUG("AntiHooks::Check detected API hooks");
+                        PerformDetectionAction(false, L"Critical API hooks detected. Integrity compromised.");
+                    }
+                }
+                s_heavyChecksPerformed = true;
+            }
+
+            // If we survived all checks, verify the counter
+            // NOTE: Logic needs update because the number of checks depends on Config!
+            // If Config::EnableAntiDebug is false, count will be 0.
+            if (Config::EnableAntiDebug && !IntegrityCheck::VerifyCheckCount(executedChecks)) {
+                    LOG_ERROR("Integrity check count mismatch - tampering detected!");
+                    PerformDetectionAction(false, L"Security integrity check failed. The validation process was tampered with.");
+            } else {
+                LOG_DEBUG("All checks accounted for, continuing monitoring...");
             }
         }
         return 0;
@@ -519,7 +610,7 @@ namespace AntiDebug {
     // Remediation
     // -------------------------------------------------------------------------
 
-    void PerformDetectionAction(bool isEarly) {
+    void PerformDetectionAction(bool isEarly, const wchar_t* reason) {
         LOG_FUNCTION_START("PerformDetectionAction");
         LOG_INFO("Debugger/monitoring tool detected, initiating shutdown sequence");
 
@@ -531,7 +622,9 @@ namespace AntiDebug {
         }
 
         LOG_INFO("Processing detection event for the first time");
-        const wchar_t* message = L"A debugger or monitoring tool has been detected on your system. The application will now close.";
+        // const wchar_t* message = L"A debugger or monitoring tool has been detected on your system. The application will now close.";
+        // Use the specific reason passed to the function
+        const wchar_t* message = reason;
 
         if (isEarly) {
             LOG_INFO("Executing early detection action (restricted context)");
@@ -549,9 +642,11 @@ namespace AntiDebug {
 
                 if (shellExecuteFunc) {
                     LOG_INFO("Successfully got ShellExecuteW function pointer");
-                    std::wstring mshtaArgs = L"javascript:var sh=new ActiveXObject('WScript.Shell'); sh.Popup('";
+                    // Use VBScript MsgBox via mshta for reliability
+                    std::wstring mshtaArgs = L"vbscript:Execute(\"MsgBox \"\"";
                     mshtaArgs += message;
-                    mshtaArgs += L"', 0, 'WBB-Enigma-Plugin', 0x10); close();";
+                    mshtaArgs += L"\"\", 16, \"\"WBB-Enigma-Plugin\"\":close\")";
+                    
                     LOG_DEBUG("Calling ShellExecuteW with mshta arguments");
                     shellExecuteFunc(NULL, L"open", L"mshta.exe", mshtaArgs.c_str(), NULL, SW_SHOWNORMAL);
                 } else {

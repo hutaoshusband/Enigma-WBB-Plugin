@@ -24,6 +24,15 @@
     <ClInclude Include="AntiDebug.h">
       <Filter>Headerdateien</Filter>
     </ClInclude>
+    <ClInclude Include="AntiVM.h">
+      <Filter>Headerdateien</Filter>
+    </ClInclude>
+    <ClInclude Include="AntiDump.h">
+      <Filter>Headerdateien</Filter>
+    </ClInclude>
+    <ClInclude Include="AntiHooks.h">
+      <Filter>Headerdateien</Filter>
+    </ClInclude>
     <ClInclude Include="IntegrityCheck.h">
       <Filter>Headerdateien</Filter>
     </ClInclude>
@@ -36,6 +45,15 @@
       <Filter>Quelldateien</Filter>
     </ClCompile>
     <ClCompile Include="AntiDebug.cpp">
+      <Filter>Quelldateien</Filter>
+    </ClCompile>
+    <ClCompile Include="AntiVM.cpp">
+      <Filter>Quelldateien</Filter>
+    </ClCompile>
+    <ClCompile Include="AntiDump.cpp">
+      <Filter>Quelldateien</Filter>
+    </ClCompile>
+    <ClCompile Include="AntiHooks.cpp">
       <Filter>Quelldateien</Filter>
     </ClCompile>
     <ClCompile Include="IntegrityCheck.cpp">
