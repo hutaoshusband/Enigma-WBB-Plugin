@@ -144,6 +144,9 @@
   </ItemDefinitionGroup>
   <ItemGroup>
     <ClInclude Include="AntiDebug.h" />
+    <ClInclude Include="AntiDump.h" />
+    <ClInclude Include="AntiHooks.h" />
+    <ClInclude Include="AntiVM.h" />
     <ClInclude Include="IntegrityCheck.h" />
     <ClInclude Include="framework.h" />
     <ClInclude Include="logging.h" />
@@ -151,6 +154,9 @@
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="AntiDebug.cpp" />
+    <ClCompile Include="AntiDump.cpp" />
+    <ClCompile Include="AntiHooks.cpp" />
+    <ClCompile Include="AntiVM.cpp" />
     <ClCompile Include="IntegrityCheck.cpp" />
     <ClCompile Include="logging.cpp" />
     <ClCompile Include="dllmain.cpp" />

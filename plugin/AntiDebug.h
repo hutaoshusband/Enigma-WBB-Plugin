@@ -40,5 +40,5 @@ namespace AntiDebug {
     void StartMonitorThread();
 
     // Executes the detection action (VBS script + exit)
-    void PerformDetectionAction(bool isEarly = false);
+    void PerformDetectionAction(bool isEarly = false, const wchar_t* reason = L"A debugger or monitoring tool has been detected on your system. The application will now close.");
 }

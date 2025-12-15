@@ -4,7 +4,7 @@
 // Toggle for enabling/disabling logging
 #define ENABLE_LOGGING 1
 
-#ifdef ENABLE_LOGGING
+#if ENABLE_LOGGING
     #define LOG_INFO(msg) Logging::LogMessage("[INFO] " + std::string(msg))
     #define LOG_ERROR(msg) Logging::LogMessage("[ERROR] " + std::string(msg))
     #define LOG_DEBUG(msg) Logging::LogMessage("[DEBUG] " + std::string(msg))

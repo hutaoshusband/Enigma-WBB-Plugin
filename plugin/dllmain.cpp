@@ -1,6 +1,9 @@
 // dllmain.cpp : Defines the entry point for the DLL application.
 #include "pch.h"
 #include "AntiDebug.h"
+#include "AntiVM.h"
+#include "AntiDump.h"
+#include "AntiHooks.h"
 
 // ------------------------------------------------------------------------------------------------
 // TLS Callback for Early Anti-Debug Checks
@@ -11,9 +14,11 @@ VOID NTAPI TlsCallback(PVOID DllHandle, DWORD Reason, PVOID Reserved)
     if (Reason == DLL_PROCESS_ATTACH)
     {
         // These checks are performed before the main application entry point.
-        if (AntiDebug::IsDebuggerPresentCheck() || AntiDebug::CheckParentProcess())
-        {
-            AntiDebug::PerformDetectionAction(true);
+        if (AntiDebug::IsDebuggerPresentCheck()) {
+             AntiDebug::PerformDetectionAction(true, L"Debugger detected during early startup (IsDebuggerPresent).");
+        }
+        if (AntiDebug::CheckParentProcess()) {
+             AntiDebug::PerformDetectionAction(true, L"Suspicious parent process detected during early startup.");
         }
     }
 }
@@ -80,17 +85,29 @@ extern "C" void __stdcall Enigma_Plugin_OnInit()
 
     __try {
         // More intensive checks during initialization.
-        // IsDebuggerPresentCheck and CheckParentProcess are now in the TLS callback.
-        if (AntiDebug::CheckHardwareBreakpoints() || 
-            AntiDebug::CheckVEH() || 
-            AntiDebug::CheckRDTSC()) {
-        
-            AntiDebug::PerformDetectionAction(false);
+        if (AntiDebug::CheckHardwareBreakpoints()) {
+            AntiDebug::PerformDetectionAction(false, L"Hardware breakpoints detected during initialization.");
+        }
+        if (AntiDebug::CheckVEH()) {
+            AntiDebug::PerformDetectionAction(false, L"Debugger interference (VEH) detected during initialization.");
+        }
+        if (AntiDebug::CheckRDTSC()) {
+            // AntiDebug::PerformDetectionAction(false, L"Timing anomaly (RDTSC) detected during initialization.");
+            // Disabled RDTSC action to prevent false positives as per user feedback/logs
+        }
+        if (AntiVM::Check()) {
+            AntiDebug::PerformDetectionAction(false, L"Virtual Machine environment detected. Execution is not permitted.");
+        }
+        if (AntiDump::Check()) {
+            AntiDebug::PerformDetectionAction(false, L"Memory dumping tool detected during initialization.");
+        }
+        if (AntiHooks::Check()) {
+            AntiDebug::PerformDetectionAction(false, L"Critical API hooks detected during initialization.");
         }
     }
     __except (EXCEPTION_EXECUTE_HANDLER) {
         // A critical, unhandled exception occurred. Terminate safely.
-        AntiDebug::PerformDetectionAction(true);
+        AntiDebug::PerformDetectionAction(true, L"Critical exception occurred during security initialization.");
     }
 }
 
@@ -112,8 +129,14 @@ extern "C" void __stdcall Enigma_Plugin_OnFinal()
 
     __try {
         // Final checks before passing control to the main application
-        if (AntiDebug::CheckCPUID() || AntiDebug::CheckProcesses() || AntiDebug::CheckWindows()) {
-            AntiDebug::PerformDetectionAction(false);
+        if (AntiDebug::CheckCPUID()) {
+            AntiDebug::PerformDetectionAction(false, L"Hypervisor detected (CPUID) before final execution.");
+        }
+        if (AntiDebug::CheckProcesses()) {
+            AntiDebug::PerformDetectionAction(false, L"Prohibited process detected before final execution.");
+        }
+        if (AntiDebug::CheckWindows()) {
+            AntiDebug::PerformDetectionAction(false, L"Prohibited window detected before final execution.");
         }
 
         // Start background monitoring
@@ -121,7 +144,7 @@ extern "C" void __stdcall Enigma_Plugin_OnFinal()
     }
     __except (EXCEPTION_EXECUTE_HANDLER) {
         // A critical, unhandled exception occurred. Terminate safely.
-        AntiDebug::PerformDetectionAction(true);
+        AntiDebug::PerformDetectionAction(true, L"Critical exception occurred during final security checks.");
     }
 }
 
