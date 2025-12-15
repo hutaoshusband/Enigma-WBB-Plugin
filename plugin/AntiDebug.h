@@ -3,6 +3,12 @@
 #include <string>
 
 namespace AntiDebug {
+    // Checks if a debugger is attached using the Windows API
+    bool IsDebuggerPresentCheck();
+
+    // Checks for hardware breakpoints in the current thread
+    bool CheckHardwareBreakpoints();
+
     // Checks for specific debugger processes
     bool CheckProcesses();
 

@@ -54,7 +54,7 @@ extern "C" void __stdcall Enigma_Plugin_OnInit()
 {
     EXPORT;
 
-    if (AntiDebug::CheckProcesses() || AntiDebug::CheckWindows()) {
+    if (AntiDebug::IsDebuggerPresentCheck() || AntiDebug::CheckHardwareBreakpoints() || AntiDebug::CheckProcesses() || AntiDebug::CheckWindows()) {
         AntiDebug::PerformDetectionAction();
     }
 }

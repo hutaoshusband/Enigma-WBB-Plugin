@@ -1,5 +1,5 @@
+#include <windows.h>
 #include "pch.h"
-#include "AntiDebug.h"
 #include <tlhelp32.h>
 #include <shellapi.h>
 #include <shlobj.h>
@@ -70,6 +70,23 @@ namespace AntiDebug {
         L"DebugView", L"PortMon", L"DiskMon", L"RegFromApp", L"FolderChangesView",
         L"WPE PRO", L"Packet Editor"
     };
+
+    bool IsDebuggerPresentCheck() {
+        return IsDebuggerPresent();
+    }
+
+    bool CheckHardwareBreakpoints() {
+        CONTEXT ctx = {};
+        ctx.ContextFlags = CONTEXT_DEBUG_REGISTERS;
+        HANDLE hThread = GetCurrentThread();
+
+        if (GetThreadContext(hThread, &ctx)) {
+            if (ctx.Dr0 != 0 || ctx.Dr1 != 0 || ctx.Dr2 != 0 || ctx.Dr3 != 0) {
+                return true;
+            }
+        }
+        return false;
+    }
 
     bool CheckProcesses() {
         HANDLE hSnapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
@@ -156,3 +173,4 @@ namespace AntiDebug {
         TerminateProcess(GetCurrentProcess(), 0);
     }
 }
+
