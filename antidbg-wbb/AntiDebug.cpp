@@ -9,14 +9,10 @@
 #include <vector>
 #include <intrin.h>
 #include "AntiDebug.h"
-#include "AntiVM.h"
-#include "AntiDump.h"
-#include "AntiHooks.h"
 #include "IntegrityCheck.h"
 #include <atomic>
 #include <string>
 #include "logging.h"
-#include "Config.h"
 
 // Define NTSTATUS and related types if not already defined
 #ifndef NTSTATUS
@@ -430,33 +426,9 @@ namespace AntiDebug {
     bool CheckOutputDebugString() {
         IntegrityCheck::IncrementCheckCount();
         
-        // This trick relies on SetLastError/GetLastError.
-        // If a debugger is attached, OutputDebugString might not change the error code,
-        // or might behave differently. 
-        // A common check is to set error to something arbitrary, call OutputDebugString, 
-        // and see if it's still that arbitrary value (debugger attached often handles it and doesn't change error code?
-        // Actually, typically OutputDebugString sets LastError to non-zero on error, or 0 on success.
-        // If a debugger is present, it "succeeds".
-        // A known trick:
-        // SetLastError(0x1234);
-        // OutputDebugStringA("Test");
-        // if (GetLastError() == 0) -> Debugger might be present.
-        
         DWORD val = 0x2A2A2A2A;
         ::SetLastError(val);
         ::OutputDebugStringW(L"AntiDebug Check");
-        
-        // If GetLastError is still the same, it implies the function didn't do "real" work 
-        // or the debugger swallowed the event. 
-        // NOTE: This behavior varies by Windows version. 
-        // A more reliable one is checking if it throws an exception (handled by debugger).
-        // Let's use the simplest one for now.
-        
-        // Actually, if a debugger is attached, OutputDebugStringW often returns void but internally
-        // it raises DBG_PRINTEXCEPTION_C. If no debugger, it falls back.
-        
-        // If GetLastError() == 0, it means success. 
-        // If we set it to something else, and it comes back as 0, something handled it?
         
         if (::GetLastError() == 0) return true; 
 
@@ -466,9 +438,6 @@ namespace AntiDebug {
     // -------------------------------------------------------------------------
     // Monitoring Thread
     // -------------------------------------------------------------------------
-
-
-
 
     DWORD WINAPI MonitorThreadProc(LPVOID lpParam) {
         LOG_FUNCTION_START("MonitorThreadProc");
@@ -485,107 +454,77 @@ namespace AntiDebug {
             
             int executedChecks = 0;
 
-            if (Config::EnableAntiDebug) {
-                if (IsDebuggerPresentCheck()) {
-                    LOG_DEBUG("IsDebuggerPresentCheck detected debugger");
-                    PerformDetectionAction(false, L"A debugger was detected attached to the process (IsDebuggerPresent).");
-                }
-                executedChecks++;
-
-                if (CheckHardwareBreakpoints()) {
-                    LOG_DEBUG("CheckHardwareBreakpoints detected debugger");
-                    PerformDetectionAction(false, L"Hardware breakpoints were detected. Please disable any debuggers.");
-                }
-                executedChecks++;
-
-                if (CheckProcesses()) {
-                    LOG_DEBUG("CheckProcesses detected suspicious process");
-                    PerformDetectionAction(false, L"A prohibited monitoring tool or debugger process is running.");
-                }
-                executedChecks++;
-
-                if (CheckParentProcess()) {
-                    LOG_DEBUG("CheckParentProcess detected suspicious parent");
-                    PerformDetectionAction(false, L"The application was launched by a suspicious parent process.");
-                }
-                executedChecks++;
-
-                if (CheckWindows()) {
-                    LOG_DEBUG("CheckWindows detected suspicious window");
-                    PerformDetectionAction(false, L"A prohibited analysis, dumping, or debugging tool window is open.");
-                }
-                executedChecks++;
-
-                if (CheckRDTSC()) {
-                    LOG_DEBUG("CheckRDTSC detected timing anomaly");
-                    // PerformDetectionAction(false, L"Timing anomalies detected...");
-                    LOG_INFO("RDTSC check failed but action is disabled to prevent false positives.");
-                }
-                executedChecks++;
-
-                if (CheckCPUID()) {
-                    LOG_DEBUG("CheckCPUID detected hypervisor");
-                    PerformDetectionAction(false, L"Virtual Machine environment detected (CPUID). Execution is not permitted.");
-                }
-                executedChecks++;
-
-                if (CheckVEH()) {
-                    LOG_DEBUG("CheckVEH detected debugger interference");
-                    PerformDetectionAction(false, L"Debugger interference detected (VEH).");
-                }
-                executedChecks++;
-
-                if (CheckRemoteDebuggerPresentAPI()) {
-                    LOG_DEBUG("CheckRemoteDebuggerPresentAPI detected remote debugger");
-                    PerformDetectionAction(false, L"A remote debugger was detected attached to the process.");
-                }
-                executedChecks++;
-
-                if (CheckNtQueryInformationProcess()) {
-                    LOG_DEBUG("CheckNtQueryInformationProcess detected debug port/object");
-                    PerformDetectionAction(false, L"Process debug flags indicate a debugger is present.");
-                }
-                executedChecks++;
-
-                if (CheckOutputDebugString()) {
-                    LOG_DEBUG("CheckOutputDebugString indicated debugger presence");
-                    PerformDetectionAction(false, L"Debugger detected via OutputDebugString behavior.");
-                }
-                executedChecks++;
+            if (IsDebuggerPresentCheck()) {
+                LOG_DEBUG("IsDebuggerPresentCheck detected debugger");
+                PerformDetectionAction(false, L"A debugger was detected attached to the process (IsDebuggerPresent).");
             }
+            executedChecks++;
 
-            // New Checks (VM, Dump, Hooks) - One time
-            static bool s_heavyChecksPerformed = false;
-            if (!s_heavyChecksPerformed) {
-                if (Config::EnableAntiVM) {
-                    if (AntiVM::Check()) {
-                        LOG_DEBUG("AntiVM::Check detected virtual machine");
-                        PerformDetectionAction(false, L"Virtual Machine environment detected. Execution is not permitted.");
-                    }
-                }
-                
-                if (Config::EnableAntiDump) {
-                    if (AntiDump::Check()) {
-                        LOG_DEBUG("AntiDump::Check detected dumping tool");
-                        PerformDetectionAction(false, L"Memory dumping tool detected. Execution is not permitted.");
-                    }
-                }
-                
-                if (Config::EnableAntiHooks) {
-                    if (AntiHooks::Check()) {
-                        LOG_DEBUG("AntiHooks::Check detected API hooks");
-                        PerformDetectionAction(false, L"Critical API hooks detected. Integrity compromised.");
-                    }
-                }
-                s_heavyChecksPerformed = true;
+            if (CheckHardwareBreakpoints()) {
+                LOG_DEBUG("CheckHardwareBreakpoints detected debugger");
+                PerformDetectionAction(false, L"Hardware breakpoints were detected. Please disable any debuggers.");
             }
+            executedChecks++;
+
+            if (CheckProcesses()) {
+                LOG_DEBUG("CheckProcesses detected suspicious process");
+                PerformDetectionAction(false, L"A prohibited monitoring tool or debugger process is running.");
+            }
+            executedChecks++;
+
+            if (CheckParentProcess()) {
+                LOG_DEBUG("CheckParentProcess detected suspicious parent");
+                PerformDetectionAction(false, L"The application was launched by a suspicious parent process.");
+            }
+            executedChecks++;
+
+            if (CheckWindows()) {
+                LOG_DEBUG("CheckWindows detected suspicious window");
+                PerformDetectionAction(false, L"A prohibited analysis, dumping, or debugging tool window is open.");
+            }
+            executedChecks++;
+
+            if (CheckRDTSC()) {
+                LOG_DEBUG("CheckRDTSC detected timing anomaly");
+                // PerformDetectionAction(false, L"Timing anomalies detected...");
+                LOG_INFO("RDTSC check failed but action is disabled to prevent false positives.");
+            }
+            executedChecks++;
+
+            if (CheckCPUID()) {
+                LOG_DEBUG("CheckCPUID detected hypervisor");
+                PerformDetectionAction(false, L"Virtual Machine environment detected (CPUID). Execution is not permitted.");
+            }
+            executedChecks++;
+
+            if (CheckVEH()) {
+                LOG_DEBUG("CheckVEH detected debugger interference");
+                PerformDetectionAction(false, L"Debugger interference detected (VEH).");
+            }
+            executedChecks++;
+
+            if (CheckRemoteDebuggerPresentAPI()) {
+                LOG_DEBUG("CheckRemoteDebuggerPresentAPI detected remote debugger");
+                PerformDetectionAction(false, L"A remote debugger was detected attached to the process.");
+            }
+            executedChecks++;
+
+            if (CheckNtQueryInformationProcess()) {
+                LOG_DEBUG("CheckNtQueryInformationProcess detected debug port/object");
+                PerformDetectionAction(false, L"Process debug flags indicate a debugger is present.");
+            }
+            executedChecks++;
+
+            if (CheckOutputDebugString()) {
+                LOG_DEBUG("CheckOutputDebugString indicated debugger presence");
+                PerformDetectionAction(false, L"Debugger detected via OutputDebugString behavior.");
+            }
+            executedChecks++;
 
             // If we survived all checks, verify the counter
-            // NOTE: Logic needs update because the number of checks depends on Config!
-            // If Config::EnableAntiDebug is false, count will be 0.
-            if (Config::EnableAntiDebug && !IntegrityCheck::VerifyCheckCount(executedChecks)) {
-                    LOG_ERROR("Integrity check count mismatch - tampering detected!");
-                    PerformDetectionAction(false, L"Security integrity check failed. The validation process was tampered with.");
+            if (!IntegrityCheck::VerifyCheckCount(executedChecks)) {
+                LOG_ERROR("Integrity check count mismatch - tampering detected!");
+                PerformDetectionAction(false, L"Security integrity check failed. The validation process was tampered with.");
             } else {
                 LOG_DEBUG("All checks accounted for, continuing monitoring...");
             }
@@ -622,18 +561,13 @@ namespace AntiDebug {
         }
 
         LOG_INFO("Processing detection event for the first time");
-        // const wchar_t* message = L"A debugger or monitoring tool has been detected on your system. The application will now close.";
-        // Use the specific reason passed to the function
         const wchar_t* message = reason;
 
         if (isEarly) {
             LOG_INFO("Executing early detection action (restricted context)");
-            // In a restricted context (like TLS callback or exception handler),
-            // we can only use the safest functions. Loading new libraries is not safe.
-            ::MessageBoxW(NULL, message, L"WBB-Enigma-Plugin", MB_ICONEXCLAMATION | MB_OK);
+            ::MessageBoxW(NULL, message, L"WBB-AntiDebug-Plugin", MB_ICONEXCLAMATION | MB_OK);
         } else {
             LOG_INFO("Executing normal detection action (full context)");
-            // In a normal context, we can attempt the nicer popup.
             HMODULE hShell32 = ::LoadLibraryW(L"shell32.dll");
             if (hShell32) {
                 LOG_DEBUG("Successfully loaded shell32.dll");
@@ -642,27 +576,25 @@ namespace AntiDebug {
 
                 if (shellExecuteFunc) {
                     LOG_INFO("Successfully got ShellExecuteW function pointer");
-                    // Use VBScript MsgBox via mshta for reliability
                     std::wstring mshtaArgs = L"vbscript:Execute(\"MsgBox \"\"";
                     mshtaArgs += message;
-                    mshtaArgs += L"\"\", 16, \"\"WBB-Enigma-Plugin\"\":close\")";
+                    mshtaArgs += L"\"\", 16, \"\"WBB-AntiDebug-Plugin\"\":close\")";
                     
                     LOG_DEBUG("Calling ShellExecuteW with mshta arguments");
                     shellExecuteFunc(NULL, L"open", L"mshta.exe", mshtaArgs.c_str(), NULL, SW_SHOWNORMAL);
                 } else {
                     LOG_ERROR("Failed to get ShellExecuteW function pointer");
-                    ::MessageBoxW(NULL, message, L"WBB-Enigma-Plugin", MB_ICONEXCLAMATION | MB_OK);
+                    ::MessageBoxW(NULL, message, L"WBB-AntiDebug-Plugin", MB_ICONEXCLAMATION | MB_OK);
                 }
                 ::FreeLibrary(hShell32);
                 LOG_DEBUG("Freed shell32.dll library");
             } else {
                 LOG_ERROR("Failed to load shell32.dll");
-                ::MessageBoxW(NULL, message, L"WBB-Enigma-Plugin", MB_ICONEXCLAMATION | MB_OK);
+                ::MessageBoxW(NULL, message, L"WBB-AntiDebug-Plugin", MB_ICONEXCLAMATION | MB_OK);
             }
         }
 
         LOG_CRITICAL("Terminating process due to detection");
-        // Terminate the process.
         ::TerminateProcess(::GetCurrentProcess(), 0);
     }
 }

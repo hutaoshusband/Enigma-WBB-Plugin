@@ -1,8 +1,13 @@
 #pragma once
 #include <string>
 
-// Toggle for enabling/disabling logging
+// ============================================================================
+// LOGGING CONFIGURATION
+// ============================================================================
+// Set to 1 to enable logging to file, 0 to disable all logging
+// This is the MASTER SWITCH for all plugins
 #define ENABLE_LOGGING 1
+// ============================================================================
 
 #if ENABLE_LOGGING
     #define LOG_INFO(msg) Logging::LogMessage("[INFO] " + std::string(msg))

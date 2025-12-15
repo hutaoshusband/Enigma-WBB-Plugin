@@ -80,7 +80,6 @@ namespace AntiVM {
                 if (pAdapter->AddressLength >= 3) {
                     char macStr[18];
                     sprintf_s(macStr, "%02X:%02X:%02X", pAdapter->Address[0], pAdapter->Address[1], pAdapter->Address[2]);
-                    // LOG_DEBUG("Checking MAC: " + std::string(macStr));
 
                     if (pAdapter->Address[0] == 0x00 && pAdapter->Address[1] == 0x05 && pAdapter->Address[2] == 0x69) detected = true;
                     if (pAdapter->Address[0] == 0x00 && pAdapter->Address[1] == 0x0C && pAdapter->Address[2] == 0x29) detected = true;
@@ -102,7 +101,6 @@ namespace AntiVM {
     }
     
     // Checks for CPUID Hypervisor bit and Vendor strings
-    // (Partially redundant with AntiDebug but harmless to double check)
     bool CheckCPUID() {
         LOG_FUNCTION_START("AntiVM::CheckCPUID");
         int cpuInfo[4];

@@ -1,9 +1,7 @@
-// dllmain.cpp : Defines the entry point for the DLL application.
+// dllmain.cpp : Defines the entry point for the antidbg-wbb.dll plugin.
 #include "pch.h"
 #include "AntiDebug.h"
-#include "AntiVM.h"
-#include "AntiDump.h"
-#include "AntiHooks.h"
+#include "logging.h"
 
 // ------------------------------------------------------------------------------------------------
 // TLS Callback for Early Anti-Debug Checks
@@ -62,7 +60,7 @@ extern "C" wchar_t* __stdcall Enigma_Plugin_About()
 {
     EXPORT;
 
-    return (wchar_t*)L"Anti-Debug Enigma Plugin";
+    return (wchar_t*)L"Anti-Debug Enigma Plugin (WBB)";
 }
 
 //-----------------------------------------------------------------------------------------------------------------------------------------
@@ -72,12 +70,8 @@ extern "C" wchar_t* __stdcall Enigma_Plugin_Description()
 {
     EXPORT;
 
-    return (wchar_t*)L"Performs Anti-Debug checks on startup.";
+    return (wchar_t*)L"Performs comprehensive Anti-Debug checks on startup and continuously monitors for debuggers.";
 }
-
-#include "Config.h"
-
-// ...
 
 //-----------------------------------------------------------------------------------------------------------------------------------------
 // This function is calling when the protected file is being initialized
@@ -87,43 +81,18 @@ extern "C" void __stdcall Enigma_Plugin_OnInit()
 {
     EXPORT;
 
-    __try {
-        // More intensive checks during initialization.
-        // Controlled by Config.
-        
-        if (Config::EnableAntiDebug) {
-            if (AntiDebug::CheckHardwareBreakpoints()) {
-                AntiDebug::PerformDetectionAction(false, L"Hardware breakpoints detected during initialization.");
-            }
-            if (AntiDebug::CheckVEH()) {
-                AntiDebug::PerformDetectionAction(false, L"Debugger interference (VEH) detected during initialization.");
-            }
-            if (AntiDebug::CheckRDTSC()) {
-                // Disabled RDTSC action to prevent false positives as per user feedback/logs
-            }
-        }
-        
-        if (Config::EnableAntiVM) {
-            if (AntiVM::Check()) {
-                AntiDebug::PerformDetectionAction(false, L"Virtual Machine environment detected. Execution is not permitted.");
-            }
-        }
-        
-        if (Config::EnableAntiDump) {
-            if (AntiDump::Check()) {
-                AntiDebug::PerformDetectionAction(false, L"Memory dumping tool detected during initialization.");
-            }
-        }
-        
-        if (Config::EnableAntiHooks) {
-            if (AntiHooks::Check()) {
-                AntiDebug::PerformDetectionAction(false, L"Critical API hooks detected during initialization.");
-            }
-        }
+    LOG_INFO("antidbg-wbb: Enigma_Plugin_OnInit called");
+
+    // Intensive anti-debug checks during initialization.
+    if (AntiDebug::CheckHardwareBreakpoints()) {
+        AntiDebug::PerformDetectionAction(false, L"Hardware breakpoints detected during initialization.");
     }
-    __except (EXCEPTION_EXECUTE_HANDLER) {
-        // A critical, unhandled exception occurred. Terminate safely.
-        AntiDebug::PerformDetectionAction(true, L"Critical exception occurred during security initialization.");
+    if (AntiDebug::CheckVEH()) {
+        AntiDebug::PerformDetectionAction(false, L"Debugger interference (VEH) detected during initialization.");
+    }
+    if (AntiDebug::CheckRDTSC()) {
+        // Disabled RDTSC action to prevent false positives as per user feedback/logs
+        LOG_INFO("RDTSC check triggered but action disabled to prevent false positives.");
     }
 }
 
@@ -133,47 +102,8 @@ extern "C" void __stdcall Enigma_Plugin_OnInit()
 extern "C" void __stdcall Enigma_Plugin_OnInitEx(BYTE* AData, int ADataSize)
 {
     EXPORT;
-    // Parse configuration provided from Enigma GUI
-    if (AData && ADataSize > 0) {
-        Config::Parse((const char*)AData, ADataSize);
-    }
-}
-
-// Global buffer for configuration string
-static std::string g_ConfigBuffer;
-
-extern "C" void __stdcall Enigma_Plugin_Configure(HWND hParent, BYTE** AData, int* ADataSize)
-{
-    EXPORT;
-
-    // Simple configuration using MessageBoxes since we don't have a dialog resource
-    std::string config;
-
-    int debug = MessageBoxW(hParent, L"Enable Anti-Debug Protection?", L"Plugin Configuration", MB_YESNO | MB_ICONQUESTION);
-    config += "AntiDebug=";
-    config += (debug == IDYES ? "1" : "0");
-    config += ";";
-
-    int vm = MessageBoxW(hParent, L"Enable Anti-VM Protection?", L"Plugin Configuration", MB_YESNO | MB_ICONQUESTION);
-    config += "AntiVM=";
-    config += (vm == IDYES ? "1" : "0");
-    config += ";";
-
-    int dump = MessageBoxW(hParent, L"Enable Anti-Memory-Dump Protection?", L"Plugin Configuration", MB_YESNO | MB_ICONQUESTION);
-    config += "AntiDump=";
-    config += (dump == IDYES ? "1" : "0");
-    config += ";";
-
-    int hooks = MessageBoxW(hParent, L"Enable Anti-Hook Protection?", L"Plugin Configuration", MB_YESNO | MB_ICONQUESTION);
-    config += "AntiHooks=";
-    config += (hooks == IDYES ? "1" : "0");
-    config += ";";
-
-    // Store in global buffer
-    g_ConfigBuffer = config;
-
-    if (AData) *AData = (BYTE*)g_ConfigBuffer.data();
-    if (ADataSize) *ADataSize = (int)g_ConfigBuffer.size();
+    // No configuration needed for this standalone plugin
+    LOG_INFO("antidbg-wbb: Enigma_Plugin_OnInitEx called");
 }
 
 //-----------------------------------------------------------------------------------------------------------------------------------------
@@ -184,27 +114,21 @@ extern "C" void __stdcall Enigma_Plugin_OnFinal()
 {
     EXPORT;
 
-    __try {
-        // Final checks before passing control to the main application
-        if (Config::EnableAntiDebug) {
-            if (AntiDebug::CheckCPUID()) {
-                AntiDebug::PerformDetectionAction(false, L"Hypervisor detected (CPUID) before final execution.");
-            }
-            if (AntiDebug::CheckProcesses()) {
-                AntiDebug::PerformDetectionAction(false, L"Prohibited process detected before final execution.");
-            }
-            if (AntiDebug::CheckWindows()) {
-                AntiDebug::PerformDetectionAction(false, L"Prohibited window detected before final execution.");
-            }
-        }
+    LOG_INFO("antidbg-wbb: Enigma_Plugin_OnFinal called");
 
-        // Start background monitoring
-        AntiDebug::StartMonitorThread();
+    // Final checks before passing control to the main application
+    if (AntiDebug::CheckCPUID()) {
+        AntiDebug::PerformDetectionAction(false, L"Hypervisor detected (CPUID) before final execution.");
     }
-    __except (EXCEPTION_EXECUTE_HANDLER) {
-        // A critical, unhandled exception occurred. Terminate safely.
-        AntiDebug::PerformDetectionAction(true, L"Critical exception occurred during final security checks.");
+    if (AntiDebug::CheckProcesses()) {
+        AntiDebug::PerformDetectionAction(false, L"Prohibited process detected before final execution.");
     }
+    if (AntiDebug::CheckWindows()) {
+        AntiDebug::PerformDetectionAction(false, L"Prohibited window detected before final execution.");
+    }
+
+    // Start background monitoring
+    AntiDebug::StartMonitorThread();
 }
 
 // AData - pointer to the buffer that contains a data passed by GUI plugin
@@ -213,6 +137,7 @@ extern "C" void __stdcall Enigma_Plugin_OnFinal()
 extern "C" void __stdcall Enigma_Plugin_OnFinalEx(BYTE* AData, int ADataSize)
 {
     EXPORT;
+    LOG_INFO("antidbg-wbb: Enigma_Plugin_OnFinalEx called");
 }
 
 extern "C" BOOL __stdcall Enigma_Plugin_OnSaveKey(BYTE* ARegName, int ARegNameLen, BYTE* ARegKey, int ARegKeyLen)

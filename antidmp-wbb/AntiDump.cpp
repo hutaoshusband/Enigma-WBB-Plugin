@@ -7,15 +7,62 @@
 #include <psapi.h>
 #include <cwctype> 
 #include "logging.h"
+#include <sstream>
+#include <iomanip>
 
 namespace AntiDump {
 
-    // Scans committed memory in the current process for specific strings
-    bool CheckMemoryStrings() {
-        // Refined list
+    struct Signature {
+        std::vector<int> bytes; // -1 for wildcard
+        std::string name;
+    };
+
+    // Helper to parse space-separated hex signature with ? or ?? as wildcards
+    Signature ParseSignature(const std::string& name, const std::string& pattern) {
+        Signature sig;
+        sig.name = name;
+        std::stringstream ss(pattern);
+        std::string token;
+        while (ss >> token) {
+            if (token == "?" || token == "??") {
+                sig.bytes.push_back(-1);
+            } else {
+                sig.bytes.push_back(std::stoi(token, nullptr, 16));
+            }
+        }
+        return sig;
+    }
+
+    bool PatternMatch(const BYTE* data, size_t dataSize, const Signature& sig) {
+        if (dataSize < sig.bytes.size()) return false;
+
+        for (size_t i = 0; i <= dataSize - sig.bytes.size(); ++i) {
+            bool match = true;
+            for (size_t j = 0; j < sig.bytes.size(); ++j) {
+                if (sig.bytes[j] != -1 && sig.bytes[j] != data[i + j]) {
+                    match = false;
+                    break;
+                }
+            }
+            if (match) return true;
+        }
+        return false;
+    }
+
+    // Scans committed memory in the current process for specific strings and signatures
+    bool CheckMemoryScans() {
+        // Refined list of strings
         const std::vector<std::string> targetStrings = {
             "Scylla", "MegaDumper", "X64DBG", "OLLYDBG"
         };
+
+        // Signatures
+        std::vector<Signature> signatures;
+        // User provided signature for MegaDumper
+        signatures.push_back(ParseSignature("MegaDumper", "15 28 1D 00 00 0A 0A ? ? FE 15 17 00 00 01 73 1E 00 00 0A 0C 00"));
+        
+        // Add more signatures if needed
+        // signatures.push_back(ParseSignature("AnotherDump", "AA BB ? CC"));
 
         // Get system info to know page size and address range
         SYSTEM_INFO sysInfo;
@@ -31,27 +78,28 @@ namespace AntiDump {
             }
 
             // Only check committed, readable/writable memory.
-            // We avoid EXECUTE pages to reduce false positives in code sections? 
-            // Or maybe dumpers inject code (EXECUTE).
-            // Dumpers often inject DLLs (Image) or allocate heap (Private).
-            // "Scylla" string might be in data section of injected DLL or heap.
             if ((mbi.State == MEM_COMMIT) && 
                 ((mbi.Protect & PAGE_READWRITE) || (mbi.Protect & PAGE_EXECUTE_READWRITE) || (mbi.Protect & PAGE_READONLY) || (mbi.Protect & PAGE_EXECUTE_READ))) {
                 
-                // Read the memory
-                std::vector<char> buffer;
-                SIZE_T bytesRead;
-                
                 // Limit chunk size to avoid huge allocations
-                // If region is huge, we might skip or chunk it. 
-                // For safety/perf, let's just scan the first 1MB of large regions or chunk it.
-                // But simplified: just read it if it's reasonable size (< 10MB?).
                 if (mbi.RegionSize < 10 * 1024 * 1024) { 
+                    std::vector<BYTE> buffer;
                     buffer.resize(mbi.RegionSize);
+                    SIZE_T bytesRead;
                     if (ReadProcessMemory(GetCurrentProcess(), mbi.BaseAddress, buffer.data(), mbi.RegionSize, &bytesRead)) {
-                        std::string data(buffer.begin(), buffer.begin() + bytesRead);
+                        // Scan for strings
+                        std::string data((char*)buffer.data(), bytesRead);
                         for (const auto& s : targetStrings) {
                             if (data.find(s) != std::string::npos) {
+                                LOG_INFO("Dump tool string detected in memory: " + s);
+                                return true;
+                            }
+                        }
+
+                        // Scan for signatures
+                        for (const auto& sig : signatures) {
+                            if (PatternMatch(buffer.data(), bytesRead, sig)) {
+                                LOG_INFO("Dump tool signature detected in memory: " + sig.name);
                                 return true;
                             }
                         }
@@ -68,7 +116,7 @@ namespace AntiDump {
     bool CheckWindowTitles() {
         // Specific checks for Dumper windows
         const std::vector<std::wstring> titles = {
-            L"Scylla", L"MegaDumper", L"Dump"
+            L"Scylla", L"MegaDumper"
         };
         
         bool detected = false;
@@ -81,7 +129,6 @@ namespace AntiDump {
                 if (wTitle.find(L"scylla") != std::wstring::npos || 
                     wTitle.find(L"megadumper") != std::wstring::npos) {
                     *pDet = true;
-                    // Logging from lambda might be tricky if not set up, but let's try
                     return FALSE; 
                 }
             }
@@ -104,7 +151,7 @@ namespace AntiDump {
                     std::wstring name(szModName);
                     std::transform(name.begin(), name.end(), name.begin(), ::towlower);
                     if (name.find(L"scylla") != std::wstring::npos || 
-                        name.find(L"dump") != std::wstring::npos) { 
+                        name.find(L"IOJHNSDGBFIHOJBFDGHIBJGFDIHBJFGDHIB") != std::wstring::npos) { 
                         LOG_INFO("Dump tool module detected: " + std::string(name.begin(), name.end()));
                         return true;
                     }
@@ -118,10 +165,8 @@ namespace AntiDump {
         LOG_FUNCTION_START("AntiDump::Check");
         if (CheckWindowTitles()) return true;
         if (CheckModules()) return true;
-        // Memory string check is heavy, maybe run it? 
-        // User requested "memory strings".
-        if (CheckMemoryStrings()) {
-            LOG_INFO("Dump tool strings detected in memory");
+        // Combined string and signature scan
+        if (CheckMemoryScans()) {
             return true; 
         }
         return false;

@@ -80,7 +80,15 @@ namespace AntiHooks {
             LOG_INFO("Hook detected in NtProtectVirtualMemory");
             return true;
         }
-        // User specifically asked for these two.
+        // Additional critical functions to check
+        if (IsHooked("NtWriteVirtualMemory")) {
+            LOG_INFO("Hook detected in NtWriteVirtualMemory");
+            return true;
+        }
+        if (IsHooked("NtQueryInformationProcess")) {
+            LOG_INFO("Hook detected in NtQueryInformationProcess");
+            return true;
+        }
         return false;
     }
 }
