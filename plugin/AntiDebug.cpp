@@ -12,6 +12,7 @@
 #include "IntegrityCheck.h"
 #include <atomic>
 #include <string>
+#include "logging.h"
 
 // Define NTSTATUS and related types if not already defined
 #ifndef NTSTATUS
@@ -423,34 +424,78 @@ namespace AntiDebug {
     // -------------------------------------------------------------------------
 
     DWORD WINAPI MonitorThreadProc(LPVOID lpParam) {
-        while (true) {
-            // Sleep for 2 seconds.
-            ::Sleep(2000); 
+        LOG_FUNCTION_START("MonitorThreadProc");
+        LOG_INFO("Starting anti-debug monitoring thread");
 
+        while (true) {
+            LOG_DEBUG("Monitoring thread sleeping for 2 seconds");
+            // Sleep for 2 seconds.
+            ::Sleep(2000);
+
+            LOG_DEBUG("Resetting integrity check counter");
             IntegrityCheck::ResetCheckCount();
-            
+
             bool detected = false;
-            
+
+            LOG_DEBUG("Running all anti-debug checks...");
             // Run all checks without short-circuiting to ensure all increment the counter.
-            if (IsDebuggerPresentCheck()) detected = true;
-            if (CheckHardwareBreakpoints()) detected = true;
-            if (CheckProcesses()) detected = true;
-            if (CheckParentProcess()) detected = true;
-            if (CheckWindows()) detected = true;
-            if (CheckRDTSC()) detected = true;
-            if (CheckCPUID()) detected = true;
-            if (CheckVEH()) detected = true;
-            if (CheckRemoteDebuggerPresentAPI()) detected = true;
-            if (CheckNtQueryInformationProcess()) detected = true;
-            if (CheckOutputDebugString()) detected = true;
+            if (IsDebuggerPresentCheck()) {
+                LOG_DEBUG("IsDebuggerPresentCheck detected debugger");
+                detected = true;
+            }
+            if (CheckHardwareBreakpoints()) {
+                LOG_DEBUG("CheckHardwareBreakpoints detected debugger");
+                detected = true;
+            }
+            if (CheckProcesses()) {
+                LOG_DEBUG("CheckProcesses detected suspicious process");
+                detected = true;
+            }
+            if (CheckParentProcess()) {
+                LOG_DEBUG("CheckParentProcess detected suspicious parent");
+                detected = true;
+            }
+            if (CheckWindows()) {
+                LOG_DEBUG("CheckWindows detected suspicious window");
+                detected = true;
+            }
+            if (CheckRDTSC()) {
+                LOG_DEBUG("CheckRDTSC detected timing anomaly");
+                detected = true;
+            }
+            if (CheckCPUID()) {
+                LOG_DEBUG("CheckCPUID detected hypervisor");
+                detected = true;
+            }
+            if (CheckVEH()) {
+                LOG_DEBUG("CheckVEH detected debugger interference");
+                detected = true;
+            }
+            if (CheckRemoteDebuggerPresentAPI()) {
+                LOG_DEBUG("CheckRemoteDebuggerPresentAPI detected remote debugger");
+                detected = true;
+            }
+            if (CheckNtQueryInformationProcess()) {
+                LOG_DEBUG("CheckNtQueryInformationProcess detected debug port/object");
+                detected = true;
+            }
+            if (CheckOutputDebugString()) {
+                LOG_DEBUG("CheckOutputDebugString indicated debugger presence");
+                detected = true;
+            }
 
             if (detected) {
+                LOG_INFO("At least one anti-debug check triggered, performing detection action");
                 PerformDetectionAction(false);
             } else {
+                LOG_DEBUG("No direct debugger detected, verifying integrity check count");
                 // Verify that 11 checks were actually executed.
                 if (!IntegrityCheck::VerifyCheckCount(11)) {
                      // Tamper detected!
+                     LOG_ERROR("Integrity check count mismatch - tampering detected!");
                      PerformDetectionAction(false);
+                } else {
+                    LOG_DEBUG("All 11 checks accounted for, continuing monitoring...");
                 }
             }
         }
@@ -458,9 +503,15 @@ namespace AntiDebug {
     }
 
     void StartMonitorThread() {
+        LOG_FUNCTION_START("StartMonitorThread");
+        LOG_INFO("Creating anti-debug monitoring thread");
+
         HANDLE hThread = ::CreateThread(NULL, 0, MonitorThreadProc, NULL, 0, NULL);
         if (hThread) {
+            LOG_DEBUG("Successfully created monitoring thread");
             ::CloseHandle(hThread);
+        } else {
+            LOG_ERROR("Failed to create monitoring thread");
         }
     }
 
@@ -469,39 +520,53 @@ namespace AntiDebug {
     // -------------------------------------------------------------------------
 
     void PerformDetectionAction(bool isEarly) {
+        LOG_FUNCTION_START("PerformDetectionAction");
+        LOG_INFO("Debugger/monitoring tool detected, initiating shutdown sequence");
+
         bool expected = false;
         // Ensure this action is only performed once.
         if (!g_detectionHandled.compare_exchange_strong(expected, true)) {
+            LOG_DEBUG("Detection action already handled, skipping");
             return;
         }
 
+        LOG_INFO("Processing detection event for the first time");
         const wchar_t* message = L"A debugger or monitoring tool has been detected on your system. The application will now close.";
 
         if (isEarly) {
+            LOG_INFO("Executing early detection action (restricted context)");
             // In a restricted context (like TLS callback or exception handler),
             // we can only use the safest functions. Loading new libraries is not safe.
             ::MessageBoxW(NULL, message, L"WBB-Enigma-Plugin", MB_ICONEXCLAMATION | MB_OK);
         } else {
+            LOG_INFO("Executing normal detection action (full context)");
             // In a normal context, we can attempt the nicer popup.
             HMODULE hShell32 = ::LoadLibraryW(L"shell32.dll");
             if (hShell32) {
+                LOG_DEBUG("Successfully loaded shell32.dll");
                 using pShellExecuteW = HINSTANCE (WINAPI *)(HWND, LPCWSTR, LPCWSTR, LPCWSTR, LPCWSTR, INT);
                 pShellExecuteW shellExecuteFunc = (pShellExecuteW)::GetProcAddress(hShell32, "ShellExecuteW");
 
                 if (shellExecuteFunc) {
+                    LOG_INFO("Successfully got ShellExecuteW function pointer");
                     std::wstring mshtaArgs = L"javascript:var sh=new ActiveXObject('WScript.Shell'); sh.Popup('";
                     mshtaArgs += message;
                     mshtaArgs += L"', 0, 'WBB-Enigma-Plugin', 0x10); close();";
+                    LOG_DEBUG("Calling ShellExecuteW with mshta arguments");
                     shellExecuteFunc(NULL, L"open", L"mshta.exe", mshtaArgs.c_str(), NULL, SW_SHOWNORMAL);
                 } else {
+                    LOG_ERROR("Failed to get ShellExecuteW function pointer");
                     ::MessageBoxW(NULL, message, L"WBB-Enigma-Plugin", MB_ICONEXCLAMATION | MB_OK);
                 }
                 ::FreeLibrary(hShell32);
+                LOG_DEBUG("Freed shell32.dll library");
             } else {
+                LOG_ERROR("Failed to load shell32.dll");
                 ::MessageBoxW(NULL, message, L"WBB-Enigma-Plugin", MB_ICONEXCLAMATION | MB_OK);
             }
         }
 
+        LOG_CRITICAL("Terminating process due to detection");
         // Terminate the process.
         ::TerminateProcess(::GetCurrentProcess(), 0);
     }
