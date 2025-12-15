@@ -27,6 +27,15 @@ namespace AntiDebug {
     // Checks for Debugger interference using Vectored Exception Handling
     bool CheckVEH();
 
+    // Checks if a remote debugger is present
+    bool CheckRemoteDebuggerPresentAPI();
+
+    // Checks process information using NtQueryInformationProcess
+    bool CheckNtQueryInformationProcess();
+
+    // Checks for debugger using OutputDebugString error handling
+    bool CheckOutputDebugString();
+
     // Starts the runtime monitoring thread
     void StartMonitorThread();
 

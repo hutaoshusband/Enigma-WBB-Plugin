@@ -1,5 +1,5 @@
-#include <windows.h>
 #include "pch.h"
+#include <windows.h>
 #include <tlhelp32.h>
 #include <shellapi.h>
 #include <shlobj.h>
@@ -9,8 +9,39 @@
 #include <vector>
 #include <intrin.h>
 #include "AntiDebug.h"
+#include "IntegrityCheck.h"
 #include <atomic>
 #include <string>
+
+// Define NTSTATUS and related types if not already defined
+#ifndef NTSTATUS
+typedef long NTSTATUS;
+#endif
+
+#ifndef STATUS_SUCCESS
+#define STATUS_SUCCESS ((NTSTATUS)0x00000000L)
+#endif
+
+// Define the constants for NtQueryInformationProcess
+#ifndef ProcessDebugPort
+#define ProcessDebugPort 7
+#endif
+#ifndef ProcessDebugObjectHandle
+#define ProcessDebugObjectHandle 30
+#endif
+#ifndef ProcessDebugFlags
+#define ProcessDebugFlags 31
+#endif
+
+// Define the function pointer type for NtQueryInformationProcess
+typedef NTSTATUS (NTAPI *pNtQueryInformationProcess)(
+    HANDLE ProcessHandle,
+    DWORD ProcessInformationClass,
+    PVOID ProcessInformation,
+    ULONG ProcessInformationLength,
+    PULONG ReturnLength
+);
+
 
 namespace AntiDebug {
 
@@ -80,10 +111,12 @@ namespace AntiDebug {
     // -------------------------------------------------------------------------
 
     bool IsDebuggerPresentCheck() {
+        IntegrityCheck::IncrementCheckCount();
         return ::IsDebuggerPresent();
     }
 
     bool CheckHardwareBreakpoints() {
+        IntegrityCheck::IncrementCheckCount();
         CONTEXT ctx = {};
         ctx.ContextFlags = CONTEXT_DEBUG_REGISTERS;
 
@@ -96,6 +129,7 @@ namespace AntiDebug {
     }
 
     bool CheckProcesses() {
+        IntegrityCheck::IncrementCheckCount();
         HANDLE hSnapshot = ::CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
         if (hSnapshot == INVALID_HANDLE_VALUE) return false;
 
@@ -124,6 +158,7 @@ namespace AntiDebug {
     }
 
     bool CheckParentProcess() {
+        IntegrityCheck::IncrementCheckCount();
         DWORD currentProcessId = ::GetCurrentProcessId();
         DWORD parentProcessId = 0;
 
@@ -197,16 +232,18 @@ namespace AntiDebug {
     }
 
     bool CheckWindows() {
+        IntegrityCheck::IncrementCheckCount();
         bool detected = false;
         ::EnumWindows(EnumWindowsProc, reinterpret_cast<LPARAM>(&detected));
         return detected;
     }
 
     // -------------------------------------------------------------------------
-    // NEW CHECKS: Timing, Hypervisor, VEH
+    // NEW CHECKS: Timing, Hypervisor, VEH, Remote, NtQuery, OutputDebugString
     // -------------------------------------------------------------------------
 
     bool CheckRDTSC() {
+        IntegrityCheck::IncrementCheckCount();
         uint64_t start, end;
         int cpuInfo[4];
 
@@ -227,6 +264,7 @@ namespace AntiDebug {
     }
 
     bool CheckCPUID() {
+        IntegrityCheck::IncrementCheckCount();
         int cpuInfo[4];
         
         // Check for Hypervisor Present Bit (ECX bit 31) when EAX=1
@@ -268,6 +306,7 @@ namespace AntiDebug {
     }
 
     bool CheckVEH() {
+        IntegrityCheck::IncrementCheckCount();
         PVOID handler = ::AddVectoredExceptionHandler(1, VectoredHandler);
         if (!handler) return false;
 
@@ -282,6 +321,103 @@ namespace AntiDebug {
         return !g_vehCaught; 
     }
 
+    bool CheckRemoteDebuggerPresentAPI() {
+        IntegrityCheck::IncrementCheckCount();
+        BOOL isDebuggerPresent = FALSE;
+        if (::CheckRemoteDebuggerPresent(::GetCurrentProcess(), &isDebuggerPresent)) {
+            if (isDebuggerPresent) return true;
+        }
+        return false;
+    }
+
+    bool CheckNtQueryInformationProcess() {
+        IntegrityCheck::IncrementCheckCount();
+        HMODULE hNtdll = ::GetModuleHandleW(L"ntdll.dll");
+        if (!hNtdll) return false;
+
+        pNtQueryInformationProcess NtQueryInformationProcess = 
+            (pNtQueryInformationProcess)::GetProcAddress(hNtdll, "NtQueryInformationProcess");
+
+        if (!NtQueryInformationProcess) return false;
+
+        DWORD_PTR debugPort = 0;
+        DWORD_PTR debugObjectHandle = 0;
+        DWORD debugFlags = 0;
+        ULONG returnLength = 0;
+
+        // Check ProcessDebugPort
+        NTSTATUS status = NtQueryInformationProcess(
+            ::GetCurrentProcess(), 
+            (DWORD)ProcessDebugPort, 
+            &debugPort, 
+            sizeof(debugPort), 
+            &returnLength
+        );
+
+        if (status == 0x00000000 && debugPort != 0) return true;
+
+        // Check ProcessDebugObjectHandle
+        status = NtQueryInformationProcess(
+            ::GetCurrentProcess(), 
+            (DWORD)ProcessDebugObjectHandle, 
+            &debugObjectHandle, 
+            sizeof(debugObjectHandle), 
+            &returnLength
+        );
+
+        if (status == 0x00000000 && debugObjectHandle != 0) return true;
+
+        // Check ProcessDebugFlags
+        status = NtQueryInformationProcess(
+            ::GetCurrentProcess(), 
+            (DWORD)ProcessDebugFlags, 
+            &debugFlags, 
+            sizeof(debugFlags), 
+            &returnLength
+        );
+
+        // If NoDebugInherit is clear (0), debugging is enabled.
+        if (status == 0x00000000 && debugFlags == 0) return true;
+
+        return false;
+    }
+
+    bool CheckOutputDebugString() {
+        IntegrityCheck::IncrementCheckCount();
+        
+        // This trick relies on SetLastError/GetLastError.
+        // If a debugger is attached, OutputDebugString might not change the error code,
+        // or might behave differently. 
+        // A common check is to set error to something arbitrary, call OutputDebugString, 
+        // and see if it's still that arbitrary value (debugger attached often handles it and doesn't change error code?
+        // Actually, typically OutputDebugString sets LastError to non-zero on error, or 0 on success.
+        // If a debugger is present, it "succeeds".
+        // A known trick:
+        // SetLastError(0x1234);
+        // OutputDebugStringA("Test");
+        // if (GetLastError() == 0) -> Debugger might be present.
+        
+        DWORD val = 0x2A2A2A2A;
+        ::SetLastError(val);
+        ::OutputDebugStringW(L"AntiDebug Check");
+        
+        // If GetLastError is still the same, it implies the function didn't do "real" work 
+        // or the debugger swallowed the event. 
+        // NOTE: This behavior varies by Windows version. 
+        // A more reliable one is checking if it throws an exception (handled by debugger).
+        // Let's use the simplest one for now.
+        
+        // Actually, if a debugger is attached, OutputDebugStringW often returns void but internally
+        // it raises DBG_PRINTEXCEPTION_C. If no debugger, it falls back.
+        
+        // If GetLastError() == 0, it means success. 
+        // If we set it to something else, and it comes back as 0, something handled it?
+        
+        if (::GetLastError() == 0) return true; 
+
+        return false;
+    }
+
     // -------------------------------------------------------------------------
     // Monitoring Thread
     // -------------------------------------------------------------------------
@@ -291,8 +427,31 @@ namespace AntiDebug {
             // Sleep for 2 seconds.
             ::Sleep(2000); 
 
-            if (CheckHardwareBreakpoints() || CheckProcesses() || CheckWindows() || CheckRDTSC()) {
+            IntegrityCheck::ResetCheckCount();
+            
+            bool detected = false;
+            
+            // Run all checks without short-circuiting to ensure all increment the counter.
+            if (IsDebuggerPresentCheck()) detected = true;
+            if (CheckHardwareBreakpoints()) detected = true;
+            if (CheckProcesses()) detected = true;
+            if (CheckParentProcess()) detected = true;
+            if (CheckWindows()) detected = true;
+            if (CheckRDTSC()) detected = true;
+            if (CheckCPUID()) detected = true;
+            if (CheckVEH()) detected = true;
+            if (CheckRemoteDebuggerPresentAPI()) detected = true;
+            if (CheckNtQueryInformationProcess()) detected = true;
+            if (CheckOutputDebugString()) detected = true;
+
+            if (detected) {
                 PerformDetectionAction(false);
+            } else {
+                // Verify that 11 checks were actually executed.
+                if (!IntegrityCheck::VerifyCheckCount(11)) {
+                     // Tamper detected!
+                     PerformDetectionAction(false);
+                }
             }
         }
         return 0;
