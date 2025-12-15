@@ -75,6 +75,10 @@ extern "C" wchar_t* __stdcall Enigma_Plugin_Description()
     return (wchar_t*)L"Performs Anti-Debug checks on startup.";
 }
 
+#include "Config.h"
+
+// ...
+
 //-----------------------------------------------------------------------------------------------------------------------------------------
 // This function is calling when the protected file is being initialized
 // when main program is not initialized yet
@@ -85,24 +89,36 @@ extern "C" void __stdcall Enigma_Plugin_OnInit()
 
     __try {
         // More intensive checks during initialization.
-        if (AntiDebug::CheckHardwareBreakpoints()) {
-            AntiDebug::PerformDetectionAction(false, L"Hardware breakpoints detected during initialization.");
+        // Controlled by Config.
+        
+        if (Config::EnableAntiDebug) {
+            if (AntiDebug::CheckHardwareBreakpoints()) {
+                AntiDebug::PerformDetectionAction(false, L"Hardware breakpoints detected during initialization.");
+            }
+            if (AntiDebug::CheckVEH()) {
+                AntiDebug::PerformDetectionAction(false, L"Debugger interference (VEH) detected during initialization.");
+            }
+            if (AntiDebug::CheckRDTSC()) {
+                // Disabled RDTSC action to prevent false positives as per user feedback/logs
+            }
         }
-        if (AntiDebug::CheckVEH()) {
-            AntiDebug::PerformDetectionAction(false, L"Debugger interference (VEH) detected during initialization.");
+        
+        if (Config::EnableAntiVM) {
+            if (AntiVM::Check()) {
+                AntiDebug::PerformDetectionAction(false, L"Virtual Machine environment detected. Execution is not permitted.");
+            }
         }
-        if (AntiDebug::CheckRDTSC()) {
-            // AntiDebug::PerformDetectionAction(false, L"Timing anomaly (RDTSC) detected during initialization.");
-            // Disabled RDTSC action to prevent false positives as per user feedback/logs
+        
+        if (Config::EnableAntiDump) {
+            if (AntiDump::Check()) {
+                AntiDebug::PerformDetectionAction(false, L"Memory dumping tool detected during initialization.");
+            }
         }
-        if (AntiVM::Check()) {
-            AntiDebug::PerformDetectionAction(false, L"Virtual Machine environment detected. Execution is not permitted.");
-        }
-        if (AntiDump::Check()) {
-            AntiDebug::PerformDetectionAction(false, L"Memory dumping tool detected during initialization.");
-        }
-        if (AntiHooks::Check()) {
-            AntiDebug::PerformDetectionAction(false, L"Critical API hooks detected during initialization.");
+        
+        if (Config::EnableAntiHooks) {
+            if (AntiHooks::Check()) {
+                AntiDebug::PerformDetectionAction(false, L"Critical API hooks detected during initialization.");
+            }
         }
     }
     __except (EXCEPTION_EXECUTE_HANDLER) {
@@ -117,6 +133,47 @@ extern "C" void __stdcall Enigma_Plugin_OnInit()
 extern "C" void __stdcall Enigma_Plugin_OnInitEx(BYTE* AData, int ADataSize)
 {
     EXPORT;
+    // Parse configuration provided from Enigma GUI
+    if (AData && ADataSize > 0) {
+        Config::Parse((const char*)AData, ADataSize);
+    }
+}
+
+// Global buffer for configuration string
+static std::string g_ConfigBuffer;
+
+extern "C" void __stdcall Enigma_Plugin_Configure(HWND hParent, BYTE** AData, int* ADataSize)
+{
+    EXPORT;
+
+    // Simple configuration using MessageBoxes since we don't have a dialog resource
+    std::string config;
+
+    int debug = MessageBoxW(hParent, L"Enable Anti-Debug Protection?", L"Plugin Configuration", MB_YESNO | MB_ICONQUESTION);
+    config += "AntiDebug=";
+    config += (debug == IDYES ? "1" : "0");
+    config += ";";
+
+    int vm = MessageBoxW(hParent, L"Enable Anti-VM Protection?", L"Plugin Configuration", MB_YESNO | MB_ICONQUESTION);
+    config += "AntiVM=";
+    config += (vm == IDYES ? "1" : "0");
+    config += ";";
+
+    int dump = MessageBoxW(hParent, L"Enable Anti-Memory-Dump Protection?", L"Plugin Configuration", MB_YESNO | MB_ICONQUESTION);
+    config += "AntiDump=";
+    config += (dump == IDYES ? "1" : "0");
+    config += ";";
+
+    int hooks = MessageBoxW(hParent, L"Enable Anti-Hook Protection?", L"Plugin Configuration", MB_YESNO | MB_ICONQUESTION);
+    config += "AntiHooks=";
+    config += (hooks == IDYES ? "1" : "0");
+    config += ";";
+
+    // Store in global buffer
+    g_ConfigBuffer = config;
+
+    if (AData) *AData = (BYTE*)g_ConfigBuffer.data();
+    if (ADataSize) *ADataSize = (int)g_ConfigBuffer.size();
 }
 
 //-----------------------------------------------------------------------------------------------------------------------------------------
@@ -129,14 +186,16 @@ extern "C" void __stdcall Enigma_Plugin_OnFinal()
 
     __try {
         // Final checks before passing control to the main application
-        if (AntiDebug::CheckCPUID()) {
-            AntiDebug::PerformDetectionAction(false, L"Hypervisor detected (CPUID) before final execution.");
-        }
-        if (AntiDebug::CheckProcesses()) {
-            AntiDebug::PerformDetectionAction(false, L"Prohibited process detected before final execution.");
-        }
-        if (AntiDebug::CheckWindows()) {
-            AntiDebug::PerformDetectionAction(false, L"Prohibited window detected before final execution.");
+        if (Config::EnableAntiDebug) {
+            if (AntiDebug::CheckCPUID()) {
+                AntiDebug::PerformDetectionAction(false, L"Hypervisor detected (CPUID) before final execution.");
+            }
+            if (AntiDebug::CheckProcesses()) {
+                AntiDebug::PerformDetectionAction(false, L"Prohibited process detected before final execution.");
+            }
+            if (AntiDebug::CheckWindows()) {
+                AntiDebug::PerformDetectionAction(false, L"Prohibited window detected before final execution.");
+            }
         }
 
         // Start background monitoring

@@ -16,6 +16,7 @@
 #include <atomic>
 #include <string>
 #include "logging.h"
+#include "Config.h"
 
 // Define NTSTATUS and related types if not already defined
 #ifndef NTSTATUS
@@ -468,7 +469,7 @@ namespace AntiDebug {
 
 
 
-    // Re-implement MonitorThreadProc to be more granular with messages
+
     DWORD WINAPI MonitorThreadProc(LPVOID lpParam) {
         LOG_FUNCTION_START("MonitorThreadProc");
         LOG_INFO("Starting anti-debug monitoring thread");
@@ -482,86 +483,111 @@ namespace AntiDebug {
 
             LOG_DEBUG("Running all anti-debug checks...");
             
-            // We must run ALL checks to satisfy the integrity counter (11 checks).
-            // So we cannot just return/exit on the first failure if we want to maintain the counter logic
-            // UNLESS we don't care about the counter if we are already crashing.
-            // If we detect something, we are going to exit anyway, so the counter doesn't matter anymore.
-            
-            if (IsDebuggerPresentCheck()) {
-                LOG_DEBUG("IsDebuggerPresentCheck detected debugger");
-                PerformDetectionAction(false, L"A debugger was detected attached to the process (IsDebuggerPresent).");
-            }
-            if (CheckHardwareBreakpoints()) {
-                LOG_DEBUG("CheckHardwareBreakpoints detected debugger");
-                PerformDetectionAction(false, L"Hardware breakpoints were detected. Please disable any debuggers.");
-            }
-            if (CheckProcesses()) {
-                LOG_DEBUG("CheckProcesses detected suspicious process");
-                PerformDetectionAction(false, L"A prohibited monitoring tool or debugger process is running.");
-            }
-            if (CheckParentProcess()) {
-                LOG_DEBUG("CheckParentProcess detected suspicious parent");
-                PerformDetectionAction(false, L"The application was launched by a suspicious parent process.");
-            }
-            if (CheckWindows()) {
-                LOG_DEBUG("CheckWindows detected suspicious window");
-                PerformDetectionAction(false, L"A prohibited analysis, dumping, or debugging tool window is open.");
-            }
-            if (CheckRDTSC()) {
-                LOG_DEBUG("CheckRDTSC detected timing anomaly");
-                // PerformDetectionAction(false, L"Timing anomalies detected, indicating possible debugging or virtualization.");
-                // NOTE: Disabling the action for RDTSC for now as it was causing false positives, 
-                // but we keep the check running for the counter.
-                // If the user wants to re-enable, uncomment the line above.
-                // For now, just log.
-                LOG_INFO("RDTSC check failed but action is disabled to prevent false positives.");
-            }
-            if (CheckCPUID()) {
-                LOG_DEBUG("CheckCPUID detected hypervisor");
-                PerformDetectionAction(false, L"Virtual Machine environment detected (CPUID). Execution is not permitted.");
-            }
-            if (CheckVEH()) {
-                LOG_DEBUG("CheckVEH detected debugger interference");
-                PerformDetectionAction(false, L"Debugger interference detected (VEH).");
-            }
-            if (CheckRemoteDebuggerPresentAPI()) {
-                LOG_DEBUG("CheckRemoteDebuggerPresentAPI detected remote debugger");
-                PerformDetectionAction(false, L"A remote debugger was detected attached to the process.");
-            }
-            if (CheckNtQueryInformationProcess()) {
-                LOG_DEBUG("CheckNtQueryInformationProcess detected debug port/object");
-                PerformDetectionAction(false, L"Process debug flags indicate a debugger is present.");
-            }
-            if (CheckOutputDebugString()) {
-                LOG_DEBUG("CheckOutputDebugString indicated debugger presence");
-                PerformDetectionAction(false, L"Debugger detected via OutputDebugString behavior.");
+            int executedChecks = 0;
+
+            if (Config::EnableAntiDebug) {
+                if (IsDebuggerPresentCheck()) {
+                    LOG_DEBUG("IsDebuggerPresentCheck detected debugger");
+                    PerformDetectionAction(false, L"A debugger was detected attached to the process (IsDebuggerPresent).");
+                }
+                executedChecks++;
+
+                if (CheckHardwareBreakpoints()) {
+                    LOG_DEBUG("CheckHardwareBreakpoints detected debugger");
+                    PerformDetectionAction(false, L"Hardware breakpoints were detected. Please disable any debuggers.");
+                }
+                executedChecks++;
+
+                if (CheckProcesses()) {
+                    LOG_DEBUG("CheckProcesses detected suspicious process");
+                    PerformDetectionAction(false, L"A prohibited monitoring tool or debugger process is running.");
+                }
+                executedChecks++;
+
+                if (CheckParentProcess()) {
+                    LOG_DEBUG("CheckParentProcess detected suspicious parent");
+                    PerformDetectionAction(false, L"The application was launched by a suspicious parent process.");
+                }
+                executedChecks++;
+
+                if (CheckWindows()) {
+                    LOG_DEBUG("CheckWindows detected suspicious window");
+                    PerformDetectionAction(false, L"A prohibited analysis, dumping, or debugging tool window is open.");
+                }
+                executedChecks++;
+
+                if (CheckRDTSC()) {
+                    LOG_DEBUG("CheckRDTSC detected timing anomaly");
+                    // PerformDetectionAction(false, L"Timing anomalies detected...");
+                    LOG_INFO("RDTSC check failed but action is disabled to prevent false positives.");
+                }
+                executedChecks++;
+
+                if (CheckCPUID()) {
+                    LOG_DEBUG("CheckCPUID detected hypervisor");
+                    PerformDetectionAction(false, L"Virtual Machine environment detected (CPUID). Execution is not permitted.");
+                }
+                executedChecks++;
+
+                if (CheckVEH()) {
+                    LOG_DEBUG("CheckVEH detected debugger interference");
+                    PerformDetectionAction(false, L"Debugger interference detected (VEH).");
+                }
+                executedChecks++;
+
+                if (CheckRemoteDebuggerPresentAPI()) {
+                    LOG_DEBUG("CheckRemoteDebuggerPresentAPI detected remote debugger");
+                    PerformDetectionAction(false, L"A remote debugger was detected attached to the process.");
+                }
+                executedChecks++;
+
+                if (CheckNtQueryInformationProcess()) {
+                    LOG_DEBUG("CheckNtQueryInformationProcess detected debug port/object");
+                    PerformDetectionAction(false, L"Process debug flags indicate a debugger is present.");
+                }
+                executedChecks++;
+
+                if (CheckOutputDebugString()) {
+                    LOG_DEBUG("CheckOutputDebugString indicated debugger presence");
+                    PerformDetectionAction(false, L"Debugger detected via OutputDebugString behavior.");
+                }
+                executedChecks++;
             }
 
             // New Checks (VM, Dump, Hooks) - One time
             static bool s_heavyChecksPerformed = false;
             if (!s_heavyChecksPerformed) {
-                if (AntiVM::Check()) {
-                    LOG_DEBUG("AntiVM::Check detected virtual machine");
-                    PerformDetectionAction(false, L"Virtual Machine environment detected. Execution is not permitted.");
+                if (Config::EnableAntiVM) {
+                    if (AntiVM::Check()) {
+                        LOG_DEBUG("AntiVM::Check detected virtual machine");
+                        PerformDetectionAction(false, L"Virtual Machine environment detected. Execution is not permitted.");
+                    }
                 }
-                if (AntiDump::Check()) {
-                    LOG_DEBUG("AntiDump::Check detected dumping tool");
-                    PerformDetectionAction(false, L"Memory dumping tool detected. Execution is not permitted.");
+                
+                if (Config::EnableAntiDump) {
+                    if (AntiDump::Check()) {
+                        LOG_DEBUG("AntiDump::Check detected dumping tool");
+                        PerformDetectionAction(false, L"Memory dumping tool detected. Execution is not permitted.");
+                    }
                 }
-                if (AntiHooks::Check()) {
-                    LOG_DEBUG("AntiHooks::Check detected API hooks");
-                    PerformDetectionAction(false, L"Critical API hooks detected. Integrity compromised.");
+                
+                if (Config::EnableAntiHooks) {
+                    if (AntiHooks::Check()) {
+                        LOG_DEBUG("AntiHooks::Check detected API hooks");
+                        PerformDetectionAction(false, L"Critical API hooks detected. Integrity compromised.");
+                    }
                 }
                 s_heavyChecksPerformed = true;
             }
 
             // If we survived all checks, verify the counter
-            LOG_DEBUG("No direct debugger detected (or action suppressed), verifying integrity check count");
-            if (!IntegrityCheck::VerifyCheckCount(11)) {
+            // NOTE: Logic needs update because the number of checks depends on Config!
+            // If Config::EnableAntiDebug is false, count will be 0.
+            if (Config::EnableAntiDebug && !IntegrityCheck::VerifyCheckCount(executedChecks)) {
                     LOG_ERROR("Integrity check count mismatch - tampering detected!");
                     PerformDetectionAction(false, L"Security integrity check failed. The validation process was tampered with.");
             } else {
-                LOG_DEBUG("All 11 checks accounted for, continuing monitoring...");
+                LOG_DEBUG("All checks accounted for, continuing monitoring...");
             }
         }
         return 0;

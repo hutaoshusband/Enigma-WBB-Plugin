@@ -147,6 +147,7 @@
     <ClInclude Include="AntiDump.h" />
     <ClInclude Include="AntiHooks.h" />
     <ClInclude Include="AntiVM.h" />
+    <ClInclude Include="Config.h" />
     <ClInclude Include="IntegrityCheck.h" />
     <ClInclude Include="framework.h" />
     <ClInclude Include="logging.h" />
@@ -157,6 +158,7 @@
     <ClCompile Include="AntiDump.cpp" />
     <ClCompile Include="AntiHooks.cpp" />
     <ClCompile Include="AntiVM.cpp" />
+    <ClCompile Include="Config.cpp" />
     <ClCompile Include="IntegrityCheck.cpp" />
     <ClCompile Include="logging.cpp" />
     <ClCompile Include="dllmain.cpp" />
