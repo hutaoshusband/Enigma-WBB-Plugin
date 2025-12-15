@@ -31,5 +31,5 @@ namespace AntiDebug {
     void StartMonitorThread();
 
     // Executes the detection action (VBS script + exit)
-    void PerformDetectionAction();
+    void PerformDetectionAction(bool isEarly = false);
 }

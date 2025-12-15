@@ -13,7 +13,7 @@ VOID NTAPI TlsCallback(PVOID DllHandle, DWORD Reason, PVOID Reserved)
         // These checks are performed before the main application entry point.
         if (AntiDebug::IsDebuggerPresentCheck() || AntiDebug::CheckParentProcess())
         {
-            AntiDebug::PerformDetectionAction();
+            AntiDebug::PerformDetectionAction(true);
         }
     }
 }
@@ -85,12 +85,12 @@ extern "C" void __stdcall Enigma_Plugin_OnInit()
             AntiDebug::CheckVEH() || 
             AntiDebug::CheckRDTSC()) {
         
-            AntiDebug::PerformDetectionAction();
+            AntiDebug::PerformDetectionAction(false);
         }
     }
     __except (EXCEPTION_EXECUTE_HANDLER) {
         // A critical, unhandled exception occurred. Terminate safely.
-        AntiDebug::PerformDetectionAction();
+        AntiDebug::PerformDetectionAction(true);
     }
 }
 
@@ -113,7 +113,7 @@ extern "C" void __stdcall Enigma_Plugin_OnFinal()
     __try {
         // Final checks before passing control to the main application
         if (AntiDebug::CheckCPUID() || AntiDebug::CheckProcesses() || AntiDebug::CheckWindows()) {
-            AntiDebug::PerformDetectionAction();
+            AntiDebug::PerformDetectionAction(false);
         }
 
         // Start background monitoring
@@ -121,7 +121,7 @@ extern "C" void __stdcall Enigma_Plugin_OnFinal()
     }
     __except (EXCEPTION_EXECUTE_HANDLER) {
         // A critical, unhandled exception occurred. Terminate safely.
-        AntiDebug::PerformDetectionAction();
+        AntiDebug::PerformDetectionAction(true);
     }
 }
 

@@ -292,7 +292,7 @@ namespace AntiDebug {
             ::Sleep(2000); 
 
             if (CheckHardwareBreakpoints() || CheckProcesses() || CheckWindows() || CheckRDTSC()) {
-                PerformDetectionAction();
+                PerformDetectionAction(false);
             }
         }
         return 0;
@@ -309,7 +309,7 @@ namespace AntiDebug {
     // Remediation
     // -------------------------------------------------------------------------
 
-    void PerformDetectionAction() {
+    void PerformDetectionAction(bool isEarly) {
         bool expected = false;
         // Ensure this action is only performed once.
         if (!g_detectionHandled.compare_exchange_strong(expected, true)) {
@@ -318,29 +318,32 @@ namespace AntiDebug {
 
         const wchar_t* message = L"A debugger or monitoring tool has been detected on your system. The application will now close.";
 
-        // Use a standard WinAPI call to show the message with mshta.exe.
-        // This avoids using the fragile ApiResolve during a critical failure.
-        // ShellExecuteW is in shell32.dll, which is almost always loaded.
-        // If it fails, we fall back to MessageBoxW.
-        HMODULE hShell32 = ::LoadLibraryW(L"shell32.dll");
-        if (hShell32) {
-            using pShellExecuteW = HINSTANCE (WINAPI *)(HWND, LPCWSTR, LPCWSTR, LPCWSTR, LPCWSTR, INT);
-            pShellExecuteW shellExecuteFunc = (pShellExecuteW)::GetProcAddress(hShell32, "ShellExecuteW");
+        if (isEarly) {
+            // In a restricted context (like TLS callback or exception handler),
+            // we can only use the safest functions. Loading new libraries is not safe.
+            ::MessageBoxW(NULL, message, L"WBB-Enigma-Plugin", MB_ICONEXCLAMATION | MB_OK);
+        } else {
+            // In a normal context, we can attempt the nicer popup.
+            HMODULE hShell32 = ::LoadLibraryW(L"shell32.dll");
+            if (hShell32) {
+                using pShellExecuteW = HINSTANCE (WINAPI *)(HWND, LPCWSTR, LPCWSTR, LPCWSTR, LPCWSTR, INT);
+                pShellExecuteW shellExecuteFunc = (pShellExecuteW)::GetProcAddress(hShell32, "ShellExecuteW");
 
-            if (shellExecuteFunc) {
-                std::wstring mshtaArgs = L"javascript:var sh=new ActiveXObject('WScript.Shell'); sh.Popup('";
-                mshtaArgs += message;
-                mshtaArgs += L"', 0, 'WBB-Enigma-Plugin', 0x10); close();";
-                shellExecuteFunc(NULL, L"open", L"mshta.exe", mshtaArgs.c_str(), NULL, SW_SHOWNORMAL);
+                if (shellExecuteFunc) {
+                    std::wstring mshtaArgs = L"javascript:var sh=new ActiveXObject('WScript.Shell'); sh.Popup('";
+                    mshtaArgs += message;
+                    mshtaArgs += L"', 0, 'WBB-Enigma-Plugin', 0x10); close();";
+                    shellExecuteFunc(NULL, L"open", L"mshta.exe", mshtaArgs.c_str(), NULL, SW_SHOWNORMAL);
+                } else {
+                    ::MessageBoxW(NULL, message, L"WBB-Enigma-Plugin", MB_ICONEXCLAMATION | MB_OK);
+                }
+                ::FreeLibrary(hShell32);
             } else {
                 ::MessageBoxW(NULL, message, L"WBB-Enigma-Plugin", MB_ICONEXCLAMATION | MB_OK);
             }
-            ::FreeLibrary(hShell32);
-        } else {
-            ::MessageBoxW(NULL, message, L"WBB-Enigma-Plugin", MB_ICONEXCLAMATION | MB_OK);
         }
 
-        // Terminate the process. This is also a standard WinAPI call.
+        // Terminate the process.
         ::TerminateProcess(::GetCurrentProcess(), 0);
     }
 }
