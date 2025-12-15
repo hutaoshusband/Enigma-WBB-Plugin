@@ -12,6 +12,9 @@ namespace AntiDebug {
     // Checks for specific debugger processes
     bool CheckProcesses();
 
+    // Checks the parent process for known debuggers
+    bool CheckParentProcess();
+
     // Checks for specific debugger window titles
     bool CheckWindows();
 

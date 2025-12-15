@@ -8,69 +8,11 @@
 #include <filesystem>
 #include <vector>
 #include <intrin.h>
-#include "ApiResolve.h"
 #include "AntiDebug.h"
 #include <atomic>
 #include <string>
 
 namespace AntiDebug {
-
-    // -------------------------------------------------------------------------
-    // Function Pointer Typedefs
-    // -------------------------------------------------------------------------
-
-    // Kernel32
-    typedef BOOL (WINAPI *pIsDebuggerPresent)();
-    typedef HANDLE (WINAPI *pCreateToolhelp32Snapshot)(DWORD, DWORD);
-    typedef BOOL (WINAPI *pProcess32FirstW)(HANDLE, LPPROCESSENTRY32W);
-    typedef BOOL (WINAPI *pProcess32NextW)(HANDLE, LPPROCESSENTRY32W);
-    typedef BOOL (WINAPI *pCloseHandle)(HANDLE);
-    typedef void (WINAPI *pGetTempPathW)(DWORD, LPWSTR);
-    typedef BOOL (WINAPI *pTerminateProcess)(HANDLE, UINT);
-    typedef HANDLE (WINAPI *pGetCurrentProcess)();
-    typedef HANDLE (WINAPI *pGetCurrentThread)();
-    typedef BOOL (WINAPI *pGetThreadContext)(HANDLE, LPCONTEXT);
-    typedef void (WINAPI *pSleep)(DWORD);
-    
-    // User32
-    typedef BOOL (WINAPI *pEnumWindows)(WNDENUMPROC, LPARAM);
-    typedef int (WINAPI *pGetWindowTextW)(HWND, LPWSTR, int);
-    typedef int (WINAPI *pGetWindowTextLengthW)(HWND);
-    typedef BOOL (WINAPI *pIsWindowVisible)(HWND);
-
-    // Kernel32 (Additional)
-    typedef HMODULE (WINAPI *pLoadLibraryW)(LPCWSTR);
-
-    // Shell32
-    typedef HINSTANCE (WINAPI *pShellExecuteW)(HWND, LPCWSTR, LPCWSTR, LPCWSTR, LPCWSTR, INT);
-
-    // Vectored Exception Handling
-    typedef PVOID (WINAPI *pAddVectoredExceptionHandler)(ULONG, PVECTORED_EXCEPTION_HANDLER);
-    typedef ULONG (WINAPI *pRemoveVectoredExceptionHandler)(PVOID);
-    
-    // -------------------------------------------------------------------------
-    // Constants & Hashes
-    // -------------------------------------------------------------------------
-
-    constexpr uint64_t HASH_IsDebuggerPresent = ApiResolve::Hash("IsDebuggerPresent");
-    constexpr uint64_t HASH_CreateToolhelp32Snapshot = ApiResolve::Hash("CreateToolhelp32Snapshot");
-    constexpr uint64_t HASH_Process32FirstW = ApiResolve::Hash("Process32FirstW");
-    constexpr uint64_t HASH_Process32NextW = ApiResolve::Hash("Process32NextW");
-    constexpr uint64_t HASH_CloseHandle = ApiResolve::Hash("CloseHandle");
-    constexpr uint64_t HASH_GetTempPathW = ApiResolve::Hash("GetTempPathW");
-    constexpr uint64_t HASH_TerminateProcess = ApiResolve::Hash("TerminateProcess");
-    constexpr uint64_t HASH_GetCurrentProcess = ApiResolve::Hash("GetCurrentProcess");
-    constexpr uint64_t HASH_GetCurrentThread = ApiResolve::Hash("GetCurrentThread");
-    constexpr uint64_t HASH_GetThreadContext = ApiResolve::Hash("GetThreadContext");
-    constexpr uint64_t HASH_Sleep = ApiResolve::Hash("Sleep");
-    constexpr uint64_t HASH_EnumWindows = ApiResolve::Hash("EnumWindows");
-    constexpr uint64_t HASH_GetWindowTextW = ApiResolve::Hash("GetWindowTextW");
-    constexpr uint64_t HASH_GetWindowTextLengthW = ApiResolve::Hash("GetWindowTextLengthW");
-    constexpr uint64_t HASH_IsWindowVisible = ApiResolve::Hash("IsWindowVisible");
-    constexpr uint64_t HASH_LoadLibraryW = ApiResolve::Hash("LoadLibraryW");
-    constexpr uint64_t HASH_ShellExecuteW = ApiResolve::Hash("ShellExecuteW");
-    constexpr uint64_t HASH_AddVectoredExceptionHandler = ApiResolve::Hash("AddVectoredExceptionHandler");
-    constexpr uint64_t HASH_RemoveVectoredExceptionHandler = ApiResolve::Hash("RemoveVectoredExceptionHandler");
 
     // List of 200+ process names (lowercase for comparison)
     const std::vector<std::wstring> processNames = {
@@ -138,22 +80,14 @@ namespace AntiDebug {
     // -------------------------------------------------------------------------
 
     bool IsDebuggerPresentCheck() {
-        auto func = (pIsDebuggerPresent)ApiResolve::GetProcAddressByHash(ApiResolve::KERNEL32_DLL, HASH_IsDebuggerPresent);
-        if (func) return func();
-        return false;
+        return ::IsDebuggerPresent();
     }
 
     bool CheckHardwareBreakpoints() {
-        auto getCurrentThreadFunc = (pGetCurrentThread)ApiResolve::GetProcAddressByHash(ApiResolve::KERNEL32_DLL, HASH_GetCurrentThread);
-        auto getThreadContextFunc = (pGetThreadContext)ApiResolve::GetProcAddressByHash(ApiResolve::KERNEL32_DLL, HASH_GetThreadContext);
-
-        if (!getCurrentThreadFunc || !getThreadContextFunc) return false;
-
         CONTEXT ctx = {};
         ctx.ContextFlags = CONTEXT_DEBUG_REGISTERS;
-        HANDLE hThread = getCurrentThreadFunc();
 
-        if (getThreadContextFunc(hThread, &ctx)) {
+        if (::GetThreadContext(::GetCurrentThread(), &ctx)) {
             if (ctx.Dr0 != 0 || ctx.Dr1 != 0 || ctx.Dr2 != 0 || ctx.Dr3 != 0) {
                 return true;
             }
@@ -162,21 +96,14 @@ namespace AntiDebug {
     }
 
     bool CheckProcesses() {
-        auto createSnapshotFunc = (pCreateToolhelp32Snapshot)ApiResolve::GetProcAddressByHash(ApiResolve::KERNEL32_DLL, HASH_CreateToolhelp32Snapshot);
-        auto processFirstFunc = (pProcess32FirstW)ApiResolve::GetProcAddressByHash(ApiResolve::KERNEL32_DLL, HASH_Process32FirstW);
-        auto processNextFunc = (pProcess32NextW)ApiResolve::GetProcAddressByHash(ApiResolve::KERNEL32_DLL, HASH_Process32NextW);
-        auto closeHandleFunc = (pCloseHandle)ApiResolve::GetProcAddressByHash(ApiResolve::KERNEL32_DLL, HASH_CloseHandle);
-
-        if (!createSnapshotFunc || !processFirstFunc || !processNextFunc || !closeHandleFunc) return false;
-
-        HANDLE hSnapshot = createSnapshotFunc(TH32CS_SNAPPROCESS, 0);
+        HANDLE hSnapshot = ::CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
         if (hSnapshot == INVALID_HANDLE_VALUE) return false;
 
         PROCESSENTRY32W pe32;
         pe32.dwSize = sizeof(PROCESSENTRY32W);
 
-        if (!processFirstFunc(hSnapshot, &pe32)) {
-            closeHandleFunc(hSnapshot);
+        if (!::Process32FirstW(hSnapshot, &pe32)) {
+            ::CloseHandle(hSnapshot);
             return false;
         }
 
@@ -186,30 +113,71 @@ namespace AntiDebug {
 
             for (const auto& blockedName : processNames) {
                 if (currentProcessName == blockedName) {
-                    closeHandleFunc(hSnapshot);
+                    ::CloseHandle(hSnapshot);
                     return true;
                 }
             }
-        } while (processNextFunc(hSnapshot, &pe32));
+        } while (::Process32NextW(hSnapshot, &pe32));
 
-        closeHandleFunc(hSnapshot);
+        ::CloseHandle(hSnapshot);
+        return false;
+    }
+
+    bool CheckParentProcess() {
+        DWORD currentProcessId = ::GetCurrentProcessId();
+        DWORD parentProcessId = 0;
+
+        HANDLE hSnapshot = ::CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+        if (hSnapshot == INVALID_HANDLE_VALUE) return false;
+
+        PROCESSENTRY32W pe32;
+        pe32.dwSize = sizeof(PROCESSENTRY32W);
+
+        // Find the current process
+        if (::Process32FirstW(hSnapshot, &pe32)) {
+            do {
+                if (pe32.th32ProcessID == currentProcessId) {
+                    parentProcessId = pe32.th32ParentProcessID;
+                    break;
+                }
+            } while (::Process32NextW(hSnapshot, &pe32));
+        }
+        
+        if (parentProcessId == 0) {
+            ::CloseHandle(hSnapshot);
+            return false;
+        }
+
+        // Find the parent process
+        if (::Process32FirstW(hSnapshot, &pe32)) {
+            do {
+                if (pe32.th32ProcessID == parentProcessId) {
+                    std::wstring parentProcessName = pe32.szExeFile;
+                    std::transform(parentProcessName.begin(), parentProcessName.end(), parentProcessName.begin(), ::towlower);
+
+                    for (const auto& blockedName : processNames) {
+                        if (parentProcessName == blockedName) {
+                            ::CloseHandle(hSnapshot);
+                            return true;
+                        }
+                    }
+                    break; // Found parent, no need to continue
+                }
+            } while (::Process32NextW(hSnapshot, &pe32));
+        }
+
+        ::CloseHandle(hSnapshot);
         return false;
     }
 
     BOOL CALLBACK EnumWindowsProc(HWND hwnd, LPARAM lParam) {
-        auto isWindowVisibleFunc = (pIsWindowVisible)ApiResolve::GetProcAddressByHash(ApiResolve::USER32_DLL, HASH_IsWindowVisible);
-        auto getWindowTextLengthFunc = (pGetWindowTextLengthW)ApiResolve::GetProcAddressByHash(ApiResolve::USER32_DLL, HASH_GetWindowTextLengthW);
-        auto getWindowTextFunc = (pGetWindowTextW)ApiResolve::GetProcAddressByHash(ApiResolve::USER32_DLL, HASH_GetWindowTextW);
+        if (!::IsWindowVisible(hwnd)) return TRUE;
 
-        if (!isWindowVisibleFunc || !getWindowTextLengthFunc || !getWindowTextFunc) return TRUE;
-
-        if (!isWindowVisibleFunc(hwnd)) return TRUE;
-
-        int length = getWindowTextLengthFunc(hwnd);
+        int length = ::GetWindowTextLengthW(hwnd);
         if (length == 0) return TRUE;
 
         std::vector<wchar_t> buffer(length + 1);
-        getWindowTextFunc(hwnd, buffer.data(), length + 1);
+        ::GetWindowTextW(hwnd, buffer.data(), length + 1);
         std::wstring windowTitle(buffer.data());
 
         std::wstring lowerTitle = windowTitle;
@@ -229,11 +197,8 @@ namespace AntiDebug {
     }
 
     bool CheckWindows() {
-        auto enumWindowsFunc = (pEnumWindows)ApiResolve::GetProcAddressByHash(ApiResolve::USER32_DLL, HASH_EnumWindows);
-        if (!enumWindowsFunc) return false;
-
         bool detected = false;
-        enumWindowsFunc(EnumWindowsProc, reinterpret_cast<LPARAM>(&detected));
+        ::EnumWindows(EnumWindowsProc, reinterpret_cast<LPARAM>(&detected));
         return detected;
     }
 
@@ -253,7 +218,7 @@ namespace AntiDebug {
         __cpuid(cpuInfo, 0);
         end = __rdtsc();
         
-        // Threshold
+        // Threshold - this value may need tuning
         if ((end - start) > 5000) { 
             return true;
         }
@@ -303,21 +268,14 @@ namespace AntiDebug {
     }
 
     bool CheckVEH() {
-        auto addVectoredExceptionHandlerFunc = (pAddVectoredExceptionHandler)ApiResolve::GetProcAddressByHash(ApiResolve::KERNEL32_DLL, HASH_AddVectoredExceptionHandler);
-        auto removeVectoredExceptionHandlerFunc = (pRemoveVectoredExceptionHandler)ApiResolve::GetProcAddressByHash(ApiResolve::KERNEL32_DLL, HASH_RemoveVectoredExceptionHandler);
-
-        if (!addVectoredExceptionHandlerFunc || !removeVectoredExceptionHandlerFunc) return false;
-
-        PVOID handler = addVectoredExceptionHandlerFunc(1, VectoredHandler);
+        PVOID handler = ::AddVectoredExceptionHandler(1, VectoredHandler);
         if (!handler) return false;
 
         g_vehCaught = false;
         
         DebugBreak();
 
-        if (removeVectoredExceptionHandlerFunc) {
-            removeVectoredExceptionHandlerFunc(handler);
-        }
+        ::RemoveVectoredExceptionHandler(handler);
 
         // If g_vehCaught is true, our handler ran -> No debugger intercepted it (or at least passed it on)
         // If g_vehCaught is false, debugger intercepted and swallowed it -> Detected
@@ -328,15 +286,10 @@ namespace AntiDebug {
     // Monitoring Thread
     // -------------------------------------------------------------------------
 
-    typedef HANDLE (WINAPI *pCreateThread)(LPSECURITY_ATTRIBUTES, SIZE_T, LPTHREAD_START_ROUTINE, LPVOID, DWORD, LPDWORD);
-    constexpr uint64_t HASH_CreateThread = ApiResolve::Hash("CreateThread");
-
     DWORD WINAPI MonitorThreadProc(LPVOID lpParam) {
-        auto sleepFunc = (pSleep)ApiResolve::GetProcAddressByHash(ApiResolve::KERNEL32_DLL, HASH_Sleep);
-
         while (true) {
-            // Random sleep between 1-5 seconds (approx)
-            if (sleepFunc) sleepFunc(2000); 
+            // Sleep for 2 seconds.
+            ::Sleep(2000); 
 
             if (CheckHardwareBreakpoints() || CheckProcesses() || CheckWindows() || CheckRDTSC()) {
                 PerformDetectionAction();
@@ -346,9 +299,9 @@ namespace AntiDebug {
     }
 
     void StartMonitorThread() {
-        auto createThreadFunc = (pCreateThread)ApiResolve::GetProcAddressByHash(ApiResolve::KERNEL32_DLL, HASH_CreateThread);
-        if (createThreadFunc) {
-            createThreadFunc(NULL, 0, MonitorThreadProc, NULL, 0, NULL);
+        HANDLE hThread = ::CreateThread(NULL, 0, MonitorThreadProc, NULL, 0, NULL);
+        if (hThread) {
+            ::CloseHandle(hThread);
         }
     }
 
@@ -358,34 +311,36 @@ namespace AntiDebug {
 
     void PerformDetectionAction() {
         bool expected = false;
+        // Ensure this action is only performed once.
         if (!g_detectionHandled.compare_exchange_strong(expected, true)) {
             return;
         }
 
         const wchar_t* message = L"A debugger or monitoring tool has been detected on your system. The application will now close.";
 
-        auto loadLibraryFunc = (pLoadLibraryW)ApiResolve::GetProcAddressByHash(ApiResolve::KERNEL32_DLL, HASH_LoadLibraryW);
-        auto shellExecuteFunc = (pShellExecuteW)ApiResolve::GetProcAddressByHash(ApiResolve::Hash("SHELL32.DLL"), HASH_ShellExecuteW);
-        auto terminateProcessFunc = (pTerminateProcess)ApiResolve::GetProcAddressByHash(ApiResolve::KERNEL32_DLL, HASH_TerminateProcess);
-        auto getCurrentProcessFunc = (pGetCurrentProcess)ApiResolve::GetProcAddressByHash(ApiResolve::KERNEL32_DLL, HASH_GetCurrentProcess);
+        // Use a standard WinAPI call to show the message with mshta.exe.
+        // This avoids using the fragile ApiResolve during a critical failure.
+        // ShellExecuteW is in shell32.dll, which is almost always loaded.
+        // If it fails, we fall back to MessageBoxW.
+        HMODULE hShell32 = ::LoadLibraryW(L"shell32.dll");
+        if (hShell32) {
+            using pShellExecuteW = HINSTANCE (WINAPI *)(HWND, LPCWSTR, LPCWSTR, LPCWSTR, LPCWSTR, INT);
+            pShellExecuteW shellExecuteFunc = (pShellExecuteW)::GetProcAddress(hShell32, "ShellExecuteW");
 
-        if (loadLibraryFunc) {
-            loadLibraryFunc(L"SHELL32.DLL");
-        }
-
-        if (shellExecuteFunc) {
-            std::wstring mshtaArgs = L"javascript:var sh=new ActiveXObject('WScript.Shell'); sh.Popup('";
-            mshtaArgs += message;
-            mshtaArgs += L"', 0, 'WBB-Enigma-Plugin', 0x10); close();";
-            shellExecuteFunc(NULL, L"open", L"mshta.exe", mshtaArgs.c_str(), NULL, SW_SHOWNORMAL);
+            if (shellExecuteFunc) {
+                std::wstring mshtaArgs = L"javascript:var sh=new ActiveXObject('WScript.Shell'); sh.Popup('";
+                mshtaArgs += message;
+                mshtaArgs += L"', 0, 'WBB-Enigma-Plugin', 0x10); close();";
+                shellExecuteFunc(NULL, L"open", L"mshta.exe", mshtaArgs.c_str(), NULL, SW_SHOWNORMAL);
+            } else {
+                ::MessageBoxW(NULL, message, L"WBB-Enigma-Plugin", MB_ICONEXCLAMATION | MB_OK);
+            }
+            ::FreeLibrary(hShell32);
         } else {
-            MessageBoxW(NULL, message, L"WBB-Enigma-Plugin", MB_ICONEXCLAMATION | MB_OK);
+            ::MessageBoxW(NULL, message, L"WBB-Enigma-Plugin", MB_ICONEXCLAMATION | MB_OK);
         }
 
-        if (terminateProcessFunc && getCurrentProcessFunc) {
-            terminateProcessFunc(getCurrentProcessFunc(), 0);
-        } else {
-            TerminateProcess(GetCurrentProcess(), 0);
-        }
+        // Terminate the process. This is also a standard WinAPI call.
+        ::TerminateProcess(::GetCurrentProcess(), 0);
     }
 }
