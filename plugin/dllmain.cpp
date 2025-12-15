@@ -54,7 +54,13 @@ extern "C" void __stdcall Enigma_Plugin_OnInit()
 {
     EXPORT;
 
-    if (AntiDebug::IsDebuggerPresentCheck() || AntiDebug::CheckHardwareBreakpoints() || AntiDebug::CheckProcesses() || AntiDebug::CheckWindows()) {
+    // Early checks during initialization
+    // We prioritize low-level checks here as the prompt suggested
+    if (AntiDebug::IsDebuggerPresentCheck() || 
+        AntiDebug::CheckHardwareBreakpoints() || 
+        AntiDebug::CheckVEH() || 
+        AntiDebug::CheckRDTSC()) {
+        
         AntiDebug::PerformDetectionAction();
     }
 }
@@ -74,6 +80,14 @@ extern "C" void __stdcall Enigma_Plugin_OnInitEx(BYTE* AData, int ADataSize)
 extern "C" void __stdcall Enigma_Plugin_OnFinal()
 {
     EXPORT;
+
+    // Final checks before passing control to the main application
+    if (AntiDebug::CheckCPUID() || AntiDebug::CheckProcesses() || AntiDebug::CheckWindows()) {
+        AntiDebug::PerformDetectionAction();
+    }
+
+    // Start background monitoring
+    AntiDebug::StartMonitorThread();
 }
 
 // AData - pointer to the buffer that contains a data passed by GUI plugin
