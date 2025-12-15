@@ -5,7 +5,7 @@ namespace AntiDump {
     bool Check();
     
     // Individual check functions
-    bool CheckMemoryStrings();
+    bool CheckMemoryScans(); // Renamed from CheckMemoryStrings
     bool CheckWindowTitles();
     bool CheckModules();
 }

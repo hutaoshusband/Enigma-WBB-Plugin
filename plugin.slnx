@@ -3,9 +3,10 @@
     <Platform Name="x64" />
     <Platform Name="x86" />
   </Configurations>
-  <!-- All 4 WBB Enigma Plugin DLLs -->
+  <!-- All 5 WBB Enigma Plugin DLLs -->
   <Project Path="antidbg-wbb/antidbg-wbb.vcxproj" Id="A1B2C3D4-1111-1111-1111-111111111111" />
   <Project Path="antivm-wbb/antivm-wbb.vcxproj" Id="A1B2C3D4-2222-2222-2222-222222222222" />
   <Project Path="antihk-wbb/antihk-wbb.vcxproj" Id="A1B2C3D4-3333-3333-3333-333333333333" />
   <Project Path="antidmp-wbb/antidmp-wbb.vcxproj" Id="A1B2C3D4-4444-4444-4444-444444444444" />
+  <Project Path="antisbx-wbb/antisbx-wbb.vcxproj" Id="A1B2C3D4-5555-5555-5555-555555555555" />
 </Solution>
