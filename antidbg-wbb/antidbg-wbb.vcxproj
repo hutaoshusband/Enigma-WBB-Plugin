@@ -156,6 +156,7 @@
   </ItemDefinitionGroup>
   <ItemGroup>
     <ClInclude Include="AntiDebug.h" />
+    <ClInclude Include="AntiWinDbg.h" />
     <ClInclude Include="IntegrityCheck.h" />
     <ClInclude Include="..\shared\framework.h" />
     <ClInclude Include="..\shared\logging.h" />
@@ -163,6 +164,7 @@
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="AntiDebug.cpp" />
+    <ClCompile Include="AntiWinDbg.cpp" />
     <ClCompile Include="IntegrityCheck.cpp" />
     <ClCompile Include="dllmain.cpp" />
     <ClCompile Include="..\shared\logging.cpp" />

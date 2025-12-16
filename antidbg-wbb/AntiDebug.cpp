@@ -9,6 +9,7 @@
 #include <vector>
 #include <intrin.h>
 #include "AntiDebug.h"
+#include "AntiWinDbg.h"
 #include "IntegrityCheck.h"
 #include <atomic>
 #include <string>
@@ -46,50 +47,50 @@ typedef NTSTATUS (NTAPI *pNtQueryInformationProcess)(
 
 namespace AntiDebug {
 
-    // List of 200+ process names (lowercase for comparison)
+    // List of debugger and analysis tool process names (lowercase for comparison)
+    // NOTE: Removed common system tools (perfmon, resmon, speccy, hwmonitor, etc.) 
+    // to prevent false positives on normal user systems
     const std::vector<std::wstring> processNames = {
-        L"ollydbg.exe", L"x64dbg.exe", L"x32dbg.exe", L"cheatengine.exe", L"cheatengine-x86_64.exe",
-        L"cheatengine-i386.exe", L"ida.exe", L"ida64.exe", L"idag.exe", L"idag64.exe",
-        L"idaq.exe", L"idaq64.exe", L"idaw.exe", L"idaw64.exe", L"wireshark.exe",
-        L"procmon.exe", L"procmon64.exe", L"procexp.exe", L"procexp64.exe", L"fiddler.exe",
-        L"httpdebugger.exe", L"dnspy.exe", L"dnspy-x86.exe", L"ilspy.exe", L"de4dot.exe",
-        L"dotpeek.exe", L"processhacker.exe", L"scylla.exe", L"scylla_x64.exe", L"scylla_x86.exe",
-        L"lordpe.exe", L"petools.exe", L"importrec.exe", L"reshacker.exe", L"windbg.exe",
-        L"immunitydebugger.exe", L"softice.exe", L"syser.exe", L"hiew32.exe", L"charles.exe",
-        L"burpsuite.exe", L"owasp.exe", L"wpepro.exe", L"packeteditor.exe", L"artmoney.exe",
-        L"tsurch.exe", L"gameguardian.exe", L"sbman.exe", L"kmonitor.exe", L"apimonitor.exe",
-        L"apimonitor-x86.exe", L"spyxx.exe", L"spyxx_amd64.exe", L"tcpview.exe", L"autoruns.exe",
-        L"autorunsc.exe", L"filemon.exe", L"regmon.exe", L"cain.exe", L"abel.exe",
-        L"x96dbg.exe", L"pe-sieve.exe", L"pe-sieve32.exe", L"pe-sieve64.exe", L"hollows_hunter.exe",
-        L"hollows_hunter32.exe", L"hollows_hunter64.exe", L"dumpcap.exe", L"hookshark.exe", L"joeboxserver.exe",
-        L"joeboxcontrol.exe", L"fiddler4.exe", L"charles_proxy.exe", L"megadumper.exe", L"reclass.exe",
-        L"reclass.net.exe", L"reclass64.exe", L"cosmos.exe", L"squalr.exe", L"uuu.exe",
-        L"cheat engine.exe", L"cheat engine i386.exe", L"cheat engine x86_64.exe", L"processhacker2.exe", L"process hacker.exe",
-        L"kprocesshacker.exe", L"ks.exe", L"ksdumper.exe", L"ksdumperclient.exe", L"x64_dbg.exe",
-        L"x32_dbg.exe", L"ollydbg2.exe", L"cdb.exe", L"kd.exe", L"ntsd.exe",
-        L"power tool.exe", L"powertool.exe", L"pchunter.exe", L"pchunter32.exe", L"pchunter64.exe",
-        L"gmer.exe", L"ark.exe", L"wsyscheck.exe", L"sniff_hit.exe", L"sysinspector.exe",
-        L"proc_analyzer.exe", L"sysanalyzer.exe", L"vboxtray.exe", L"vboxservice.exe", L"vmtoolsd.exe",
-        L"vmwaretray.exe", L"vmwareuser.exe", L"vmacthlp.exe", L"vmsrvc.exe", L"vmusrvc.exe",
-        L"prl_cc.exe", L"prl_tools.exe", L"xenservice.exe", L"qemu-ga.exe", L"pestudio.exe",
-        L"die.exe", L"die64.exe", L"exeinfope.exe", L"protection_id.exe", L"pid.exe",
-        L"universal_fixer.exe", L"peid.exe", L"peditor.exe", L"stud_pe.exe", L"cff explorer.exe",
-        L"cff_explorer.exe", L"explorer suite.exe", L"resource_hacker.exe", L"x-netstat.exe", L"netlimiter.exe",
-        L"netbalancer.exe", L"smsniff.exe", L"smartsniff.exe", L"networkminer.exe", L"colasoft.exe",
-        L"capsam.exe", L"commview.exe", L"omnipeek.exe", L"observer.exe", L"iris.exe",
-        L"etherdetect.exe", L"dude.exe", L"prtg.exe", L"nagios.exe", L"zabbix_agentd.exe",
-        L"sice.exe", L"siw.exe", L"siw64.exe", L"aida64.exe", L"speccy.exe",
-        L"speccy64.exe", L"hwmonitor.exe", L"hwmonitor_x64.exe", L"cpu-z.exe", L"gpuz.exe",
-        L"perfmon.exe", L"resmon.exe", L"mdbg.exe", L"cordbg.exe", L"dbgview.exe",
-        L"dbgview64.exe", L"diskmon.exe", L"portmon.exe", L"handle.exe", L"listdlls.exe",
-        L"streams.exe", L"sdelete.exe", L"accesschk.exe", L"accessenum.exe", L"shareenum.exe",
-        L"shellbag_analyzer.exe", L"usblogview.exe", L"usbdeview.exe", L"lastactivityview.exe", L"openedfilesview.exe",
-        L"sandboxie.exe", L"sandboxie-plus.exe", L"sbiectrl.exe", L"sbiesvc.exe", L"buster.exe",
-        L"folderchangesview.exe", L"regfromapp.exe", L"procexp.exe", L"procmon.exe", L"wireshark.exe",
-        L"vmmem.exe", L"vmwp.exe", L"vmcompute.exe", L"vmswitch.exe", L"qemu-system-x86_64.exe",
-        L"qemu-system-i386.exe", L"bochs.exe", L"vboxheadless.exe", L"vboxmanage.exe", L"fakenet.exe",
-        L"simul.exe", L"mitmproxy.exe", L"burp.exe", L"zap.exe", L"graywolf.exe",
-        L"simpleassemblyexplorer.exe", L"megadumper.exe", L"confuserex.exe", L"deobfuscator.exe"
+        // Debuggers
+        L"ollydbg.exe", L"ollydbg2.exe", L"x64dbg.exe", L"x32dbg.exe", L"x64_dbg.exe", L"x32_dbg.exe",
+        L"x96dbg.exe", L"windbg.exe", L"immunitydebugger.exe", L"softice.exe", L"syser.exe",
+        L"cdb.exe", L"kd.exe", L"ntsd.exe", L"mdbg.exe", L"cordbg.exe",
+        
+        // Cheat Engines & Memory Editors
+        L"cheatengine.exe", L"cheatengine-x86_64.exe", L"cheatengine-i386.exe",
+        L"cheat engine.exe", L"cheat engine i386.exe", L"cheat engine x86_64.exe",
+        L"artmoney.exe", L"gameguardian.exe", L"cosmos.exe", L"squalr.exe",
+        
+        // Disassemblers & Decompilers
+        L"ida.exe", L"ida64.exe", L"idag.exe", L"idag64.exe", L"idaq.exe", L"idaq64.exe",
+        L"idaw.exe", L"idaw64.exe", L"dnspy.exe", L"dnspy-x86.exe", L"ilspy.exe",
+        L"dotpeek.exe", L"de4dot.exe", L"hiew32.exe",
+        
+        // Process Analysis Tools
+        L"processhacker.exe", L"processhacker2.exe", L"process hacker.exe", L"kprocesshacker.exe",
+        L"apimonitor.exe", L"apimonitor-x86.exe", L"spyxx.exe", L"spyxx_amd64.exe",
+        
+        // Dumpers & PE Tools
+        L"scylla.exe", L"scylla_x64.exe", L"scylla_x86.exe", L"megadumper.exe",
+        L"lordpe.exe", L"petools.exe", L"importrec.exe", L"pe-sieve.exe", L"pe-sieve32.exe",
+        L"pe-sieve64.exe", L"hollows_hunter.exe", L"hollows_hunter32.exe", L"hollows_hunter64.exe",
+        L"ksdumper.exe", L"ksdumperclient.exe", L"peid.exe", L"exeinfope.exe",
+        L"die.exe", L"die64.exe", L"pestudio.exe", L"cff_explorer.exe", L"stud_pe.exe",
+        
+        // Network Analysis (security-focused only)
+        L"wireshark.exe", L"fiddler.exe", L"fiddler4.exe", L"httpdebugger.exe",
+        L"charles.exe", L"charles_proxy.exe", L"burpsuite.exe", L"burp.exe",
+        L"mitmproxy.exe", L"wpepro.exe", L"packeteditor.exe",
+        
+        // Memory Analysis
+        L"reclass.exe", L"reclass.net.exe", L"reclass64.exe",
+        
+        // Anti-Rootkit & Rootkit Hunters
+        L"pchunter.exe", L"pchunter32.exe", L"pchunter64.exe", L"gmer.exe",
+        
+        // Sandboxing
+        L"sandboxie.exe", L"sandboxie-plus.exe", L"sbiectrl.exe", L"sbiesvc.exe",
+        L"joeboxserver.exe", L"joeboxcontrol.exe", L"fakenet.exe"
     };
 
     // List of 50+ window titles (exact or significant substrings)
@@ -520,6 +521,33 @@ namespace AntiDebug {
                 PerformDetectionAction(false, L"Debugger detected via OutputDebugString behavior.");
             }
             executedChecks++;
+
+            // Additional syscall-based checks from AntiWinDbg module
+            // These are more thorough and harder to bypass
+            if (AntiWinDbg::CheckPEBBeingDebugged()) {
+                LOG_DEBUG("AntiWinDbg::CheckPEBBeingDebugged detected debugger");
+                PerformDetectionAction(false, L"Debugger detected via PEB.BeingDebugged flag.");
+            }
+            
+            if (AntiWinDbg::CheckNtGlobalFlag()) {
+                LOG_DEBUG("AntiWinDbg::CheckNtGlobalFlag detected debugger");
+                PerformDetectionAction(false, L"Debug flags detected via NtGlobalFlag.");
+            }
+            
+            if (AntiWinDbg::CheckHeapFlags()) {
+                LOG_DEBUG("AntiWinDbg::CheckHeapFlags detected debugger");
+                PerformDetectionAction(false, L"Debug heap flags detected.");
+            }
+            
+            if (AntiWinDbg::CheckDebugPort()) {
+                LOG_DEBUG("AntiWinDbg::CheckDebugPort detected debugger");
+                PerformDetectionAction(false, L"Debug port/object detected via NtQueryInformationProcess.");
+            }
+            
+            if (AntiWinDbg::CheckKernelDebugger()) {
+                LOG_DEBUG("AntiWinDbg::CheckKernelDebugger detected debugger");
+                PerformDetectionAction(false, L"Kernel debugger detected via NtQuerySystemInformation.");
+            }
 
             // If we survived all checks, verify the counter
             if (!IntegrityCheck::VerifyCheckCount(executedChecks)) {

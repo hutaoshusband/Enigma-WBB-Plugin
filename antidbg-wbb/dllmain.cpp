@@ -1,6 +1,7 @@
 // dllmain.cpp : Defines the entry point for the antidbg-wbb.dll plugin.
 #include "pch.h"
 #include "AntiDebug.h"
+#include "AntiWinDbg.h"
 #include "logging.h"
 
 // ------------------------------------------------------------------------------------------------
@@ -17,6 +18,14 @@ VOID NTAPI TlsCallback(PVOID DllHandle, DWORD Reason, PVOID Reserved)
         }
         if (AntiDebug::CheckParentProcess()) {
              AntiDebug::PerformDetectionAction(true, L"Suspicious parent process detected during early startup.");
+        }
+        
+        // Syscall-based checks from AntiWinDbg
+        if (AntiWinDbg::CheckPEBBeingDebugged()) {
+             AntiDebug::PerformDetectionAction(true, L"Debugger detected during early startup (PEB).");
+        }
+        if (AntiWinDbg::CheckNtGlobalFlag()) {
+             AntiDebug::PerformDetectionAction(true, L"Debug flags detected during early startup (NtGlobalFlag).");
         }
     }
 }
@@ -94,6 +103,14 @@ extern "C" void __stdcall Enigma_Plugin_OnInit()
         // Disabled RDTSC action to prevent false positives as per user feedback/logs
         LOG_INFO("RDTSC check triggered but action disabled to prevent false positives.");
     }
+    
+    // Additional syscall-based checks from AntiWinDbg
+    if (AntiWinDbg::CheckHeapFlags()) {
+        AntiDebug::PerformDetectionAction(false, L"Debug heap flags detected during initialization.");
+    }
+    if (AntiWinDbg::CheckDebugPort()) {
+        AntiDebug::PerformDetectionAction(false, L"Debug port detected during initialization.");
+    }
 }
 
 // AData - pointer to the buffer that contains a data passed by GUI plugin
@@ -126,6 +143,14 @@ extern "C" void __stdcall Enigma_Plugin_OnFinal()
     if (AntiDebug::CheckWindows()) {
         AntiDebug::PerformDetectionAction(false, L"Prohibited window detected before final execution.");
     }
+    
+    // Kernel debugger check from AntiWinDbg
+    if (AntiWinDbg::CheckKernelDebugger()) {
+        AntiDebug::PerformDetectionAction(false, L"Kernel debugger detected before final execution.");
+    }
+    
+    // Apply anti-debug countermeasures (hide thread from debugger)
+    AntiWinDbg::ApplyCountermeasures();
 
     // Start background monitoring
     AntiDebug::StartMonitorThread();
