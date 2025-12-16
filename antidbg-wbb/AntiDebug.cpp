@@ -55,39 +55,39 @@ namespace AntiDebug {
         L"ollydbg.exe", L"ollydbg2.exe", L"x64dbg.exe", L"x32dbg.exe", L"x64_dbg.exe", L"x32_dbg.exe",
         L"x96dbg.exe", L"windbg.exe", L"immunitydebugger.exe", L"softice.exe", L"syser.exe",
         L"cdb.exe", L"kd.exe", L"ntsd.exe", L"mdbg.exe", L"cordbg.exe",
-        
+
         // Cheat Engines & Memory Editors
         L"cheatengine.exe", L"cheatengine-x86_64.exe", L"cheatengine-i386.exe",
         L"cheat engine.exe", L"cheat engine i386.exe", L"cheat engine x86_64.exe",
         L"artmoney.exe", L"gameguardian.exe", L"cosmos.exe", L"squalr.exe",
-        
+
         // Disassemblers & Decompilers
         L"ida.exe", L"ida64.exe", L"idag.exe", L"idag64.exe", L"idaq.exe", L"idaq64.exe",
         L"idaw.exe", L"idaw64.exe", L"dnspy.exe", L"dnspy-x86.exe", L"ilspy.exe",
         L"dotpeek.exe", L"de4dot.exe", L"hiew32.exe",
-        
+
         // Process Analysis Tools
         L"processhacker.exe", L"processhacker2.exe", L"process hacker.exe", L"kprocesshacker.exe",
         L"apimonitor.exe", L"apimonitor-x86.exe", L"spyxx.exe", L"spyxx_amd64.exe",
-        
+
         // Dumpers & PE Tools
         L"scylla.exe", L"scylla_x64.exe", L"scylla_x86.exe", L"megadumper.exe",
         L"lordpe.exe", L"petools.exe", L"importrec.exe", L"pe-sieve.exe", L"pe-sieve32.exe",
         L"pe-sieve64.exe", L"hollows_hunter.exe", L"hollows_hunter32.exe", L"hollows_hunter64.exe",
         L"ksdumper.exe", L"ksdumperclient.exe", L"peid.exe", L"exeinfope.exe",
-        L"die.exe", L"die64.exe", L"pestudio.exe", L"cff_explorer.exe", L"stud_pe.exe",
-        
+        L"pestudio.exe", L"cff_explorer.exe", L"stud_pe.exe",
+
         // Network Analysis (security-focused only)
         L"wireshark.exe", L"fiddler.exe", L"fiddler4.exe", L"httpdebugger.exe",
         L"charles.exe", L"charles_proxy.exe", L"burpsuite.exe", L"burp.exe",
         L"mitmproxy.exe", L"wpepro.exe", L"packeteditor.exe",
-        
+
         // Memory Analysis
         L"reclass.exe", L"reclass.net.exe", L"reclass64.exe",
-        
+
         // Anti-Rootkit & Rootkit Hunters
         L"pchunter.exe", L"pchunter32.exe", L"pchunter64.exe", L"gmer.exe",
-        
+
         // Sandboxing
         L"sandboxie.exe", L"sandboxie-plus.exe", L"sbiectrl.exe", L"sbiesvc.exe",
         L"joeboxserver.exe", L"joeboxcontrol.exe", L"fakenet.exe"
@@ -241,6 +241,34 @@ namespace AntiDebug {
             std::transform(lowerBlocked.begin(), lowerBlocked.end(), lowerBlocked.begin(), ::towlower);
 
             if (lowerTitle.find(lowerBlocked) != std::wstring::npos) {
+                // Check owning process to avoid false positives (e.g., editing a file
+                // named AntiWinDbg.cpp inside Visual Studio).
+                DWORD pid = 0;
+                ::GetWindowThreadProcessId(hwnd, &pid);
+                std::wstring exeName;
+                if (pid != 0) {
+                    HANDLE hProc = ::OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_VM_READ, FALSE, pid);
+                    if (hProc) {
+                        wchar_t pathBuf[MAX_PATH] = {0};
+                        DWORD size = MAX_PATH;
+                        if (::QueryFullProcessImageNameW(hProc, 0, pathBuf, &size)) {
+                            try {
+                                exeName = std::filesystem::path(pathBuf).filename().wstring();
+                                std::transform(exeName.begin(), exeName.end(), exeName.begin(), ::towlower);
+                            } catch (...) {
+                                exeName.clear();
+                            }
+                        }
+                        ::CloseHandle(hProc);
+                    }
+                }
+
+                // If this window belongs to Visual Studio (devenv.exe), skip it to
+                // avoid matching file names like "AntiWinDbg.cpp" inside the editor.
+                if (!exeName.empty() && exeName == L"devenv.exe") {
+                    return TRUE; // continue enumeration
+                }
+
                 // Convert wstring to string for logging
                 std::string foundTitle(windowTitle.begin(), windowTitle.end());
                 LOG_INFO("Suspicious window detected: " + foundTitle);

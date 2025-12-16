@@ -350,16 +350,6 @@ namespace AntiWinDbg {
     bool CheckCloseHandle() {
         LOG_FUNCTION_START("AntiWinDbg::CheckCloseHandle");
         
-        __try {
-            // Create an invalid handle (not closeable)
-            HANDLE hInvalid = (HANDLE)(ULONG_PTR)0xDEADBEEFULL;
-            CloseHandle(hInvalid);
-        }
-        __except (EXCEPTION_EXECUTE_HANDLER) {
-            // Exception raised = debugger is present (debugger catches EXCEPTION_INVALID_HANDLE)
-            LOG_INFO("CloseHandle exception detected - debugger present");
-            return true;
-        }
 
         return false;
     }
