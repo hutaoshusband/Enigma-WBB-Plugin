@@ -14,12 +14,6 @@ namespace AntiDump {
     bool CheckMemoryScans();
 
     /**
-     * @brief Enumerates top-level windows to find any with titles matching known dumping tools.
-     * @return True if a window with a blacklisted title is found, false otherwise.
-     */
-    bool CheckWindowTitles();
-
-    /**
      * @brief Scans the loaded modules in the current process for modules of known dumping tools.
      * @return True if a blacklisted module is found, false otherwise.
      */

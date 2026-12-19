@@ -75,29 +75,6 @@ namespace AntiSandbox {
         return false;
     }
 
-    bool CheckSystemResources() {
-        // Check number of processors
-        SYSTEM_INFO sysInfo;
-        GetSystemInfo(&sysInfo);
-        if (sysInfo.dwNumberOfProcessors < 2) {
-             LOG_INFO("Low processor count detected (Sandbox/VM)");
-             return true;
-        }
-
-        // Check RAM
-        MEMORYSTATUSEX memInfo;
-        memInfo.dwLength = sizeof(MEMORYSTATUSEX);
-        GlobalMemoryStatusEx(&memInfo);
-        DWORDLONG totalPhysBytes = memInfo.ullTotalPhys;
-        // Check if less than 2GB (sandboxes often allocate minimal RAM)
-        if (totalPhysBytes < 2ULL * 1024 * 1024 * 1024) {
-             LOG_INFO("Low memory detected (Sandbox/VM)");
-             return true;
-        }
-
-        return false;
-    }
-
     bool CheckDevices() {
         // Simplified check for now.
         // In a real scenario, we might iterate hard drives or display adapters.

@@ -16,12 +16,6 @@ namespace AntiSandbox {
     bool CheckUsernames();
 
     /**
-     * @brief Checks for unusually low system resources (e.g., RAM, CPU cores), which can indicate a sandbox environment.
-     * @return True if the system resources are below a certain threshold, false otherwise.
-     */
-    bool CheckSystemResources();
-
-    /**
      * @brief Checks for the presence of device drivers and hardware IDs that are known to be used in sandboxes.
      * @return True if a blacklisted device is found, false otherwise.
      */

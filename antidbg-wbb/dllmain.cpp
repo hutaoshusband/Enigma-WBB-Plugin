@@ -99,11 +99,6 @@ extern "C" void __stdcall Enigma_Plugin_OnInit()
     if (AntiDebug::CheckVEH()) {
         AntiDebug::PerformDetectionAction(false, L"Debugger interference (VEH) detected during initialization.");
     }
-    if (AntiDebug::CheckRDTSC()) {
-        // Disabled RDTSC action to prevent false positives as per user feedback/logs
-        LOG_INFO("RDTSC check triggered but action disabled to prevent false positives.");
-    }
-    
     // Additional syscall-based checks from AntiWinDbg
     if (AntiWinDbg::CheckHeapFlags()) {
         AntiDebug::PerformDetectionAction(false, L"Debug heap flags detected during initialization.");
@@ -138,12 +133,8 @@ extern "C" void __stdcall Enigma_Plugin_OnFinal()
         AntiDebug::PerformDetectionAction(false, L"Hypervisor detected (CPUID) before final execution.");
     }
     if (AntiDebug::CheckProcesses()) {
-        AntiDebug::PerformDetectionAction(false, L"Prohibited process detected before final execution.");
+        AntiDebug::PerformDetectionAction(false, L"Prohibited process interacting with the application detected before final execution.");
     }
-    if (AntiDebug::CheckWindows()) {
-        AntiDebug::PerformDetectionAction(false, L"Prohibited window detected before final execution.");
-    }
-    
     // Kernel debugger check from AntiWinDbg
     if (AntiWinDbg::CheckKernelDebugger()) {
         AntiDebug::PerformDetectionAction(false, L"Kernel debugger detected before final execution.");

@@ -21,13 +21,11 @@ The Anti-Debug plugin provides a comprehensive set of techniques to detect and r
 *   **Debugger Presence:** Checks for the presence of a debugger using various methods, including:
     *   `IsDebuggerPresent()` WinAPI function.
     *   Hardware breakpoints.
-    *   Running processes known to be debuggers.
+    *   Known debugger or analysis-tool processes only when they hold a handle to the protected process.
     *   Parent process analysis.
-    *   Window titles of known debuggers.
     *   `NtQueryInformationProcess` for debugger handles.
     *   `OutputDebugString` trick.
     *   Remote debugger checks.
-*   **Timing Attacks:** Utilizes `RDTSC` to detect timing anomalies introduced by debuggers.
 *   **CPU Features:** Checks `CPUID` for hypervisor presence flags.
 *   **Exception Handling:** Uses Vectored Exception Handling (VEH) to detect debugger interference.
 *   **Monitoring:** A background thread continuously monitors for debugging activity.
@@ -39,7 +37,6 @@ The Anti-Dump plugin is designed to prevent memory dumping of the protected appl
 **Features:**
 
 *   **Memory Scanning:** Scans for memory patterns and strings associated with common dumping tools.
-*   **Window Title Detection:** Checks for window titles of known memory dumpers.
 *   **Module Scanning:** Scans for loaded modules of known dumping tools.
 
 ### Anti-Hook (`antihk-wbb`)
@@ -70,7 +67,6 @@ The Anti-Sandbox plugin detects if the application is running in an automated an
 
 *   **Module Detection:** Checks for loaded modules associated with sandboxes.
 *   **User and System Artifacts:** Checks for common sandbox usernames and system configurations.
-*   **Resource Checks:** Measures system resources (RAM, CPU) to detect sandbox environments.
 *   **Device Checks:** Looks for known sandbox device drivers.
 *   **Monitoring:** A background thread continuously monitors for sandbox activity.
 

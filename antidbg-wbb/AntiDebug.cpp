@@ -5,7 +5,6 @@
 #include <shlobj.h>
 #include <fstream>
 #include <algorithm>
-#include <filesystem>
 #include <vector>
 #include <intrin.h>
 #include "AntiDebug.h"
@@ -14,6 +13,7 @@
 #include <atomic>
 #include <string>
 #include "logging.h"
+#include "process_contact.h"
 
 // Define NTSTATUS and related types if not already defined
 #ifndef NTSTATUS
@@ -93,21 +93,6 @@ namespace AntiDebug {
         L"joeboxserver.exe", L"joeboxcontrol.exe", L"fakenet.exe"
     };
 
-    // List of 50+ window titles (exact or significant substrings)
-    const std::vector<std::wstring> windowTitles = {
-        L"OLLYDBG", L"x64dbg", L"x32dbg", L"Cheat Engine", L"IDA v",
-        L"Wireshark", L"Process Monitor", L"Process Hacker", L"Fiddler", L"dnSpy",
-        L"ILSpy", L"Scylla", L"LordPE", L"PE Tools", L"Import REConstructor",
-        L"Resource Hacker", L"WinDbg", L"Immunity Debugger", L"Hiew", L"Charles Proxy",
-        L"Burp Suite", L"ArtMoney", L"API Monitor", L"Spy++", L"MegaDumper",
-        L"ReClass", L"CoSMOS", L"Squalr", L"Universal Unreal Engine Unlocker", L"PC Hunter",
-        L"GMER", L"RegMon", L"FileMon", L"TCPView", L"AutoRuns",
-        L"PEStudio", L"Detect It Easy", L"ExeInfo PE", L"CFF Explorer", L"SmartSniff",
-        L"SMSniff", L"NetworkMiner", L"CommView", L"OmniPeek", L"Sandboxie",
-        L"DebugView", L"PortMon", L"DiskMon", L"RegFromApp", L"FolderChangesView",
-        L"WPE PRO", L"Packet Editor"
-    };
-
     // -------------------------------------------------------------------------
     // Implementation of Checks
     // -------------------------------------------------------------------------
@@ -155,13 +140,16 @@ namespace AntiDebug {
         }
 
         do {
+            if (pe32.th32ProcessID == ::GetCurrentProcessId()) continue;
+
             std::wstring currentProcessName = pe32.szExeFile;
             std::transform(currentProcessName.begin(), currentProcessName.end(), currentProcessName.begin(), ::towlower);
 
             for (const auto& blockedName : processNames) {
-                if (currentProcessName == blockedName) {
+                if (currentProcessName == blockedName &&
+                    ProcessContact::HasOpenHandleToProcess(pe32.th32ProcessID, ::GetCurrentProcessId())) {
                     std::string detectedName(currentProcessName.begin(), currentProcessName.end());
-                    LOG_INFO("Blocked process detected: " + detectedName);
+                    LOG_INFO("Blocked process with a handle to this process detected: " + detectedName);
                     ::CloseHandle(hSnapshot);
                     return true;
                 }
@@ -223,100 +211,9 @@ namespace AntiDebug {
         return false;
     }
 
-    BOOL CALLBACK EnumWindowsProc(HWND hwnd, LPARAM lParam) {
-        if (!::IsWindowVisible(hwnd)) return TRUE;
-
-        int length = ::GetWindowTextLengthW(hwnd);
-        if (length == 0) return TRUE;
-
-        std::vector<wchar_t> buffer(length + 1);
-        ::GetWindowTextW(hwnd, buffer.data(), length + 1);
-        std::wstring windowTitle(buffer.data());
-
-        std::wstring lowerTitle = windowTitle;
-        std::transform(lowerTitle.begin(), lowerTitle.end(), lowerTitle.begin(), ::towlower);
-
-        for (const auto& blockedTitle : windowTitles) {
-            std::wstring lowerBlocked = blockedTitle;
-            std::transform(lowerBlocked.begin(), lowerBlocked.end(), lowerBlocked.begin(), ::towlower);
-
-            if (lowerTitle.find(lowerBlocked) != std::wstring::npos) {
-                // Check owning process to avoid false positives (e.g., editing a file
-                // named AntiWinDbg.cpp inside Visual Studio).
-                DWORD pid = 0;
-                ::GetWindowThreadProcessId(hwnd, &pid);
-                std::wstring exeName;
-                if (pid != 0) {
-                    HANDLE hProc = ::OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_VM_READ, FALSE, pid);
-                    if (hProc) {
-                        wchar_t pathBuf[MAX_PATH] = {0};
-                        DWORD size = MAX_PATH;
-                        if (::QueryFullProcessImageNameW(hProc, 0, pathBuf, &size)) {
-                            try {
-                                exeName = std::filesystem::path(pathBuf).filename().wstring();
-                                std::transform(exeName.begin(), exeName.end(), exeName.begin(), ::towlower);
-                            } catch (...) {
-                                exeName.clear();
-                            }
-                        }
-                        ::CloseHandle(hProc);
-                    }
-                }
-
-                // If this window belongs to Visual Studio (devenv.exe), skip it to
-                // avoid matching file names like "AntiWinDbg.cpp" inside the editor.
-                if (!exeName.empty() && exeName == L"devenv.exe") {
-                    return TRUE; // continue enumeration
-                }
-
-                // Convert wstring to string for logging
-                std::string foundTitle(windowTitle.begin(), windowTitle.end());
-                LOG_INFO("Suspicious window detected: " + foundTitle);
-
-                bool* detected = reinterpret_cast<bool*>(lParam);
-                *detected = true;
-                return FALSE;
-            }
-        }
-        return TRUE;
-    }
-
-    bool CheckWindows() {
-        IntegrityCheck::IncrementCheckCount();
-        bool detected = false;
-        ::EnumWindows(EnumWindowsProc, reinterpret_cast<LPARAM>(&detected));
-        return detected;
-    }
-
     // -------------------------------------------------------------------------
-    // NEW CHECKS: Timing, Hypervisor, VEH, Remote, NtQuery, OutputDebugString
+    // Checks: Hypervisor, VEH, Remote, NtQuery, OutputDebugString
     // -------------------------------------------------------------------------
-
-    bool CheckRDTSC() {
-        LOG_FUNCTION_START("CheckRDTSC");
-        IntegrityCheck::IncrementCheckCount();
-        uint64_t start, end;
-        int cpuInfo[4];
-
-        // Warm up
-        __cpuid(cpuInfo, 0); 
-        
-        start = __rdtsc();
-        // Operation to measure
-        __cpuid(cpuInfo, 0);
-        end = __rdtsc();
-        
-        uint64_t diff = end - start;
-        LOG_DEBUG("RDTSC diff: " + std::to_string(diff));
-
-        // Threshold - this value may need tuning
-        if (diff > 5000) { 
-            LOG_INFO("RDTSC detected timing anomaly. Diff: " + std::to_string(diff) + " > 5000");
-            return true;
-        }
-
-        return false;
-    }
 
     bool CheckCPUID() {
         LOG_FUNCTION_START("CheckCPUID");
@@ -497,26 +394,13 @@ namespace AntiDebug {
 
             if (CheckProcesses()) {
                 LOG_DEBUG("CheckProcesses detected suspicious process");
-                PerformDetectionAction(false, L"A prohibited monitoring tool or debugger process is running.");
+                PerformDetectionAction(false, L"A prohibited monitoring tool or debugger is interacting with this process.");
             }
             executedChecks++;
 
             if (CheckParentProcess()) {
                 LOG_DEBUG("CheckParentProcess detected suspicious parent");
                 PerformDetectionAction(false, L"The application was launched by a suspicious parent process.");
-            }
-            executedChecks++;
-
-            if (CheckWindows()) {
-                LOG_DEBUG("CheckWindows detected suspicious window");
-                PerformDetectionAction(false, L"A prohibited analysis, dumping, or debugging tool window is open.");
-            }
-            executedChecks++;
-
-            if (CheckRDTSC()) {
-                LOG_DEBUG("CheckRDTSC detected timing anomaly");
-                // PerformDetectionAction(false, L"Timing anomalies detected...");
-                LOG_INFO("RDTSC check failed but action is disabled to prevent false positives.");
             }
             executedChecks++;
 

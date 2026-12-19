@@ -160,6 +160,7 @@
     <ClInclude Include="IntegrityCheck.h" />
     <ClInclude Include="..\shared\framework.h" />
     <ClInclude Include="..\shared\logging.h" />
+    <ClInclude Include="..\shared\process_contact.h" />
     <ClInclude Include="..\shared\pch.h" />
   </ItemGroup>
   <ItemGroup>
@@ -168,6 +169,7 @@
     <ClCompile Include="IntegrityCheck.cpp" />
     <ClCompile Include="dllmain.cpp" />
     <ClCompile Include="..\shared\logging.cpp" />
+    <ClCompile Include="..\shared\process_contact.cpp" />
     <ClCompile Include="..\shared\pch.cpp">
       <PrecompiledHeader Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">Create</PrecompiledHeader>
       <PrecompiledHeader Condition="'$(Configuration)|$(Platform)'=='Debug|Win32'">Create</PrecompiledHeader>

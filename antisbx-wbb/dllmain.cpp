@@ -84,9 +84,6 @@ extern "C" void __stdcall Enigma_Plugin_OnInit()
     if (AntiSandbox::CheckUsernames()) {
         AntiSandbox::PerformDetectionAction(false, L"Sandbox detected via username during initialization.");
     }
-    if (AntiSandbox::CheckSystemResources()) {
-        AntiSandbox::PerformDetectionAction(false, L"Sandbox detected via system resources during initialization.");
-    }
 }
 
 // AData - pointer to the buffer that contains a data passed by GUI plugin

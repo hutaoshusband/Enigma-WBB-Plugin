@@ -16,8 +16,8 @@ namespace AntiDebug {
     bool CheckHardwareBreakpoints();
 
     /**
-     * @brief Scans the list of running processes for known debugger and analysis tool process names.
-     * @return True if a blacklisted process is found, false otherwise.
+     * @brief Scans for known debugger and analysis tool processes that hold a handle to this process.
+     * @return True if a blacklisted process is contacting this process, false otherwise.
      */
     bool CheckProcesses();
 
@@ -26,18 +26,6 @@ namespace AntiDebug {
      * @return True if the parent process is a known debugger, false otherwise.
      */
     bool CheckParentProcess();
-
-    /**
-     * @brief Enumerates top-level windows to find any with titles matching known debugger and analysis tools.
-     * @return True if a window with a blacklisted title is found, false otherwise.
-     */
-    bool CheckWindows();
-
-    /**
-     * @brief Measures the time taken to execute a small piece of code using RDTSC to detect timing anomalies caused by debuggers.
-     * @return True if a significant timing anomaly is detected, false otherwise.
-     */
-    bool CheckRDTSC();
 
     /**
      * @brief Uses the CPUID instruction to check for the presence of a hypervisor, which can indicate a virtualized environment often used for analysis.
